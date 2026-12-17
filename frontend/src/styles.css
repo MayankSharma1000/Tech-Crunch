@@ -74,6 +74,12 @@ a { color: inherit; }
 .brand-mark { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 10px; color: var(--accent); background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent); }
 .brand-name { font-family: Manrope, sans-serif; color: var(--text-strong); font-size: 14px; font-weight: 800; letter-spacing: -.55px; }
 .brand-name b { font-weight: 600; }
+
+/* Keep login-page branding readable on its light background */
+.pulse-auth-header .brand-name {
+  color: #111827;
+}
+
 .icon-button { display: inline-grid; place-items: center; width: 35px; height: 35px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--muted); transition: background .18s ease, color .18s ease, border-color .18s ease, transform .18s ease; flex-shrink: 0; }
 .icon-button:hover { background: var(--surface-soft); color: var(--text-strong); border-color: var(--border); }
 .icon-button:active { transform: scale(.95); }
