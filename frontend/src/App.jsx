@@ -48,7 +48,7 @@ function IconButton({ label, onClick, children, active = false, className = '' }
 function Brand({ compact = false }) {
   return <div className="brand-lockup" aria-label="TechCrunch">
     <span className="brand-mark"><Activity size={20} strokeWidth={2.6} /></span>
-    {!compact && <span className="brand-name">SASI <b>AI Pulse</b></span>}
+    {!compact && <span className="brand-name">TechCrunch</span>}
   </div>;
 }
 
