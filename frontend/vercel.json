@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "https://sasi-ai-pulse-api.onrender.com/api/$1"
+    }
+  ]
+}
