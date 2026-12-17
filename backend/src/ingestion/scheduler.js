@@ -18,7 +18,7 @@ const startScheduler = () => {
             }
         },
         {
-            name: 'sasi-ai-pulse-ingestion',
+            name: 'techcrunch-ingestion',
             noOverlap: true
         }
     );

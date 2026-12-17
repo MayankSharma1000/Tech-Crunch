@@ -5,7 +5,7 @@ const testFeeds = async () => {
         try {
             const response = await fetch(source.url, {
                 headers: {
-                    'User-Agent': 'SASI-AI-Pulse/1.0'
+                    'User-Agent': 'TechCrunch/1.0'
                 },
                 signal: AbortSignal.timeout(15000)
             });

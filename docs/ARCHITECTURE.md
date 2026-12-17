@@ -1,8 +1,8 @@
-SASI AI Pulse Architecture
+TechCrunch Architecture
 
 1. Overview
 
-SASI AI Pulse is a research and news discovery application. External sources supply research papers and technology news. The backend normalizes and stores incoming content, identifies potentially related news, generates AI-assisted summaries, and ranks content according to user preferences.
+TechCrunch is a research and news discovery application. External sources supply research papers and technology news. The backend normalizes and stores incoming content, identifies potentially related news, generates AI-assisted summaries, and ranks content according to user preferences.
 
 2. System Architecture
 

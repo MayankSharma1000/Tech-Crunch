@@ -1,8 +1,8 @@
-SASI AI Pulse
+TechCrunch
 
 An AI-powered research assistant for discovering relevant AI research papers and industry news.
 
-SASI AI Pulse collects research papers and technology news, identifies potentially duplicate stories, clusters related content, generates AI-assisted summaries, and personalizes content feeds using user interests and feedback.
+TechCrunch collects research papers and technology news, identifies potentially duplicate stories, clusters related content, generates AI-assisted summaries, and personalizes content feeds using user interests and feedback.
 
 Features
 
@@ -82,7 +82,7 @@ Limitations
 
 Recommendation quality depends on profile information and content metadata. Clustering can miss duplicates or merge unrelated stories. AI summaries can omit context or introduce unsupported claims. External services can affect availability and performance.
 
-SASI AI Pulse is a research discovery aid, not a replacement for reading original sources.
+TechCrunch is a research discovery aid, not a replacement for reading original sources.
 
 Project Status
 

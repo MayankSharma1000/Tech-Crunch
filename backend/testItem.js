@@ -11,7 +11,7 @@ const testItem = async() => {
         const paper = await Item.create({
             type: 'paper',
             externalId: 'arxiv-test-001',
-            title: 'Testing SASI AI Pulse',
+            title: 'Testing TechCrunch',
             source: 'arXiv',
             authors: ['Test Author'],
             publishedAt: new Date(),

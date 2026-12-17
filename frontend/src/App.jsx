@@ -46,7 +46,7 @@ function IconButton({ label, onClick, children, active = false, className = '' }
 }
 
 function Brand({ compact = false }) {
-  return <div className="brand-lockup" aria-label="SASI AI Pulse">
+  return <div className="brand-lockup" aria-label="TechCrunch">
     <span className="brand-mark"><Activity size={20} strokeWidth={2.6} /></span>
     {!compact && <span className="brand-name">SASI <b>AI Pulse</b></span>}
   </div>;
@@ -270,7 +270,7 @@ function TopicsPage({ profile, onUpdate }) {
 
 function ProfilePage({ profile, onEditTopics, onLogout, apiStatus }) {
   return <div className="page-body narrow-page">
-    <div className="eyebrow">YOUR WORKSPACE</div><h1>Your profile</h1><p className="page-lede">A little context helps SASI AI Pulse surface research that matters to you.</p>
+    <div className="eyebrow">YOUR WORKSPACE</div><h1>Your profile</h1><p className="page-lede">A little context helps TechCrunch surface research that matters to you.</p>
     <div className="profile-panel"><div className="profile-hero"><span className="avatar avatar-large">{(profile?.name || 'A').slice(0,1).toUpperCase()}</span><div><h2>{profile?.name || 'AI Explorer'}</h2><p>{profile?.goal || 'Curious learner'} · Research discovery</p></div><button className="button-secondary button-sm" onClick={onEditTopics}>Edit interests</button></div>
       <div className="profile-section"><div><h3>Topics you follow</h3><p>Used to personalize your paper recommendations.</p></div><TopicPills items={profile?.topics || []} /></div>
       <div className="profile-section"><div><h3>Current project</h3><p>{profile?.project || 'No project added yet. You can add one anytime.'}</p></div></div>
@@ -386,7 +386,7 @@ function AuthScreen({ onAuthenticate }) {
               ))}
             </div>
 
-            <div className="pulse-auth-visual" aria-label="Preview of the SASI AI Pulse research workspace">
+            <div className="pulse-auth-visual" aria-label="Preview of the TechCrunch research workspace">
               <div className="pulse-auth-visual-glow" />
 
               <div className="pulse-auth-float-card pulse-auth-float-for-you">
@@ -477,7 +477,7 @@ function AuthScreen({ onAuthenticate }) {
 
               <p>
                 {mode === 'login'
-                  ? 'Continue your AI research journey with SASI AI Pulse.'
+                  ? 'Continue your AI research journey with TechCrunch.'
                   : 'Build your personal AI research workspace in minutes.'}
               </p>
             </div>
@@ -589,7 +589,7 @@ function AuthScreen({ onAuthenticate }) {
             <div className="pulse-auth-account-switch">
               <p>
                 {mode === 'login'
-                  ? 'New to SASI AI Pulse?'
+                  ? 'New to TechCrunch?'
                   : 'Already have an account?'}
               </p>
               <button

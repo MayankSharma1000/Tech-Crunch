@@ -79,7 +79,7 @@ const runIngestion = async () => {
     };
 
     console.log('\n========================================');
-    console.log('SASI AI PULSE INGESTION STARTED');
+    console.log('TECHCRUNCH INGESTION STARTED');
     console.log(stats.startedAt);
     console.log('========================================\n');
 
@@ -172,7 +172,7 @@ const runIngestion = async () => {
         stats.completedAt = new Date().toISOString();
 
         console.log('\n========================================');
-        console.log('SASI AI PULSE INGESTION FINISHED');
+        console.log('TECHCRUNCH INGESTION FINISHED');
         console.log(JSON.stringify(stats, null, 2));
         console.log('========================================\n');
 

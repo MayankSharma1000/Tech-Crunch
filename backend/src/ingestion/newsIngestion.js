@@ -198,7 +198,7 @@ const fetchFullArticleText = async (url) => {
             signal: controller.signal,
             redirect: 'follow',
             headers: {
-                'User-Agent': 'SASI-AI-Pulse/1.0',
+                'User-Agent': 'TechCrunch/1.0',
                 'Accept': 'text/html,application/xhtml+xml'
             }
         });
@@ -393,7 +393,7 @@ const ingestNews = async () => {
                     const result = await fetch(source.url, {
                         signal: controller.signal,
                         headers: {
-                            'User-Agent': 'SASI-AI-Pulse/1.0'
+                            'User-Agent': 'TechCrunch/1.0'
                         }
                     });
 

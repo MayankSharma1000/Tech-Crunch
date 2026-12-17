@@ -1,6 +1,6 @@
-# SASI AI Pulse Frontend
+# TechCrunch Frontend
 
-A responsive React + Vite frontend for the SASI AI Pulse research and AI industry-news discovery product.
+A responsive React + Vite frontend for the TechCrunch research and AI industry-news discovery product.
 
 ## What's included
 
