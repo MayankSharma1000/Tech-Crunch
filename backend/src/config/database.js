@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 
-const connectDB = async() => {
+const connectDB = async (options = {}) => {
     if (!process.env.MONGODB_URI) {
         throw new Error('MONGODB_URI is not set.');
     }
@@ -8,7 +8,8 @@ const connectDB = async() => {
     try{
         await mongoose.connect(process.env.MONGODB_URI, {
             socketTimeoutMS: 60000,
-            serverSelectionTimeoutMS: 10000
+            serverSelectionTimeoutMS: 10000,
+            ...options
         });
         console.log("MongoDB connected successfully");
     }
