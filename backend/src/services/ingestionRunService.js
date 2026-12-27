@@ -65,6 +65,7 @@ const getRunStatus = stats => {
         newsFailed ||
         stats.newsResult.failed > 0 ||
         Boolean(stats.summaryError) ||
+        Boolean(stats.retentionError) ||
         stats.summaryResult?.failed > 0;
 
     return hasErrors ? 'completed_with_errors' : 'completed';

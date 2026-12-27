@@ -61,6 +61,11 @@ const itemSchema = new mongoose.Schema(
             type: [String],
             default: []
         },
+        // Undefined on items stored before this field existed.
+        topicsExtracted: { type: Boolean },
+        // Keys for finding the same article under another address or source.
+        canonicalUrl: { type: String },
+        titleKey: { type: String },
         clusterId: {
             type: mongoose.Schema.Types.ObjectId,
             ref: 'Cluster',
@@ -82,5 +87,7 @@ itemSchema.index({ type: 1, publishedAt: -1 });
 itemSchema.index({ publishedAt: -1 });
 itemSchema.index({ topicTags: 1, publishedAt: -1 });
 itemSchema.index({ clusterId: 1 });
+itemSchema.index({ canonicalUrl: 1 }, { sparse: true });
+itemSchema.index({ titleKey: 1 }, { sparse: true });
 
 module.exports = mongoose.model('Item', itemSchema);

@@ -1,3 +1,5 @@
+const { phrasePattern, phraseRegex } = require('../utils/textMatch');
+
 // Maps the topics users can follow to arXiv categories and to the wording
 // that papers and articles actually use. Keys are lowercase topic names.
 const TOPIC_TAXONOMY = {
@@ -36,6 +38,28 @@ const TOPIC_TAXONOMY = {
     'rag': {
         categories: [],
         aliases: ['retrieval-augmented generation', 'retrieval-augmented']
+    },
+    'cybersecurity': {
+        categories: ['cs.CR'],
+        aliases: [
+            'cyberattack', 'malware', 'ransomware', 'phishing', 'botnet',
+            'zero-day', 'data breach', 'vulnerability', 'vulnerabilities',
+            'exploit', 'hacker', 'infostealer', 'backdoor'
+        ]
+    },
+    'cloud computing': {
+        categories: ['cs.DC'],
+        aliases: [
+            'cloud-native', 'cloud service', 'cloud infrastructure', 'kubernetes',
+            'serverless', 'data center', 'datacenter', 'aws', 'azure', 'google cloud'
+        ]
+    },
+    'software engineering': {
+        categories: ['cs.SE'],
+        aliases: [
+            'software development', 'developer', 'programming', 'open source',
+            'devops', 'compiler', 'code review', 'vibe coding'
+        ]
     }
 };
 
@@ -50,4 +74,23 @@ const getTopic = topic => {
     };
 };
 
-module.exports = { TOPIC_TAXONOMY, getTopic };
+const matchers = Object.keys(TOPIC_TAXONOMY).map(name => ({
+    name,
+    title: phraseRegex(getTopic(name).phrases),
+    body: new RegExp(phrasePattern(getTopic(name).phrases), 'gi')
+}));
+
+// Tags an article without calling an AI service. A single mention in the body
+// is not enough; the topic must be in the title or come up repeatedly.
+const inferTopics = (title, text = '') => {
+    const opening = text.slice(0, 3000);
+
+    return matchers
+        .filter(({ title: inTitle, body }) =>
+            inTitle.test(title) || (opening.match(body) || []).length >= 2
+        )
+        .map(({ name }) => name);
+};
+
+module.exports = {
+    inferTopics, TOPIC_TAXONOMY, getTopic };
