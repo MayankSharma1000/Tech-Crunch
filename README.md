@@ -55,7 +55,7 @@ Optional backend settings:
 * PAPER_RETENTION_DAYS and NEWS_RETENTION_DAYS: defaults 60 and 90.
 * INGEST_TIMEOUT_MINUTES: hard limit for one ingestion job (default 110).
 * TRUST_PROXY_HOPS: number of proxies in front of the API (default 1 in production, otherwise 0).
-* PYTHON_TIMEOUT_MS: limit for one clustering call (default 30000).
+* PYTHON_TIMEOUT_MS: limit for one story-grouping call (default 60000).
 * SUMMARY_BATCH_SIZE: summaries generated per ingestion run (default 20).
 
 Run the automated tests with npm test --prefix backend. They start a temporary local MongoDB (mongod must be installed, otherwise the database tests are skipped) and never use the database in backend/.env.

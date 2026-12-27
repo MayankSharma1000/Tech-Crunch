@@ -93,7 +93,7 @@ export const api = {
   async getFeed(mode = 'personalized') {
     const common = new URLSearchParams({ limit: '50', mode });
 
-    const [paperResult, newsResult] = await Promise.all([
+    const [paperResult, newsResult, coveredResult] = await Promise.all([
       request(`/items?${new URLSearchParams({
         ...Object.fromEntries(common),
         type: 'paper'
@@ -101,12 +101,15 @@ export const api = {
       request(`/items?${new URLSearchParams({
         ...Object.fromEntries(common),
         type: 'news'
-      })}`)
+      })}`),
+      mode === 'explore' &&
+        request(`/items?${new URLSearchParams({ ...Object.fromEntries(common), coverage: 'multiple' })}`)
     ]);
 
     return {
       papers: paperResult.items || [],
-      stories: newsResult.items || []
+      stories: newsResult.items || [],
+      covered: coveredResult?.items || []
     };
   },
 

@@ -40,7 +40,7 @@ test('data rules against a temporary database', { skip: !hasMongod && 'mongod is
     const Item = require('../src/models/Item');
     const Cluster = require('../src/models/Cluster');
     const UserProfile = require('../src/models/UserProfile');
-    require('../src/services/pythonClusteringService').clusterMatches = async () => [];
+    require('../src/services/pythonClusteringService').groupArticles = async () => [];
     const ingestNews = require('../src/ingestion/newsIngestion');
     const ingestArxivPapers = require('../src/ingestion/arxivIngestion');
     const { applyRetention } = require('../src/services/retentionService');

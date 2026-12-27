@@ -90,6 +90,16 @@ function Sidebar({ page, setPage, collapsed, setCollapsed, profile }) {
   </aside>;
 }
 
+// Phones get the main pages within thumb reach instead of behind the menu.
+function MobileNav({ page, setPage }) {
+  return <nav className="bottom-nav" aria-label="Main pages">
+    {[
+      ['feed', 'For you', Home], ['explore', 'Explore', Compass], ['saved', 'Saved', Bookmark],
+      ['liked', 'Liked', ThumbsUp], ['profile', 'Profile', Settings2]
+    ].map(([id, label, Icon]) => <button key={id} type="button" aria-current={page === id ? 'page' : undefined} className={cx('bottom-nav-item', page === id && 'is-active')} onClick={() => { setPage(id); window.scrollTo({ top: 0 }); }}><Icon size={20} strokeWidth={1.9} /><span>{label}</span></button>)}
+  </nav>;
+}
+
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
 function Header({ query, setQuery, searchRef, theme, setTheme, onMobileMenu, onProfile }) {
@@ -170,7 +180,7 @@ function NewsCard({ item, onOpen, onFeedback, feedbackAction, saved, onSave }) {
     )}
     <div className="card-topline"><span className="type-label"><span className="type-dot news-dot" />AI industry story</span><span className="freshness-label">{dateLabel(item.publishedAt || item.publishedDate)}</span></div>
     <button className="card-title-button" onClick={() => onOpen(item)}><h3>{item.title || 'AI industry update'}</h3><ExternalLink size={15} /></button>
-    <div className="meta-line"><span>{item.source || 'Industry news'}</span><span className="meta-separator">·</span><span>{sourceCount} {sourceCount === 1 ? 'source' : 'sources'}</span></div>
+    <div className="meta-line"><span>{item.source || 'Industry news'}</span><span className="meta-separator">·</span>{sourceCount > 1 ? <span className="coverage-badge"><Layers3 size={12} /> {sourceCount} sources</span> : <span>1 source</span>}</div>
     <p className="summary-text summary-clamp">{item.summary || item.description || 'Read the original report for the complete details.'}</p>
     <TopicPills items={item.topicTags || item.tags || []} />
     <AnimatePresence initial={false}>
@@ -974,6 +984,7 @@ export default function App() {
     feedMode === 'explore' || feedback[idOf(item)] !== 'dismiss');
   const papers = visible(feed?.papers);
   const stories = visible(feed?.stories);
+  const covered = feed?.covered || [];
   const retry = () => { loadLibrary(); if (showsFeed) loadFeed(feedMode); };
 
   // Shown in place of a list that has never loaded.
@@ -1202,6 +1213,15 @@ export default function App() {
                   >
                     <Newspaper size={16} /> Industry News <span>{stories.length}</span>
                   </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={exploreTab === 'covered'}
+                    className={cx('explore-type-tab', exploreTab === 'covered' && 'explore-type-tab-active')}
+                    onClick={() => { setExploreTab('covered'); setStoriesPage(1); }}
+                  >
+                    <Layers3 size={16} /> Widely Covered <span>{covered.length}</span>
+                  </button>
                 </div>
 
                 {exploreTab === 'research' && <>
@@ -1210,6 +1230,12 @@ export default function App() {
                   </div>
                   <Pagination page={papersPage} total={papers.length} onChange={setPapersPage} />
                   {!papers.length && <EmptyState title="No papers found" description="New items will appear here as they are collected." />}
+                </>}
+
+                {exploreTab === 'covered' && <>
+                  <div className="cards-stack">{covered.slice((storiesPage - 1) * 10, storiesPage * 10).map(renderCard)}</div>
+                  <Pagination page={storiesPage} total={covered.length} onChange={setStoriesPage} />
+                  {!covered.length && <EmptyState title="No widely covered stories yet" description="Stories reported by more than one source will appear here." />}
                 </>}
 
                 {exploreTab === 'news' && <>
@@ -1265,6 +1291,7 @@ export default function App() {
         </main>
       </div>
     </div>
+    <MobileNav page={isSearching ? '' : page} setPage={setPage} />
     <AnimatePresence>{showOnboarding && <OnboardingModal initialTopics={profile?.topics || []} onClose={() => {}} onComplete={completeOnboarding} />}</AnimatePresence>
     <AnimatePresence>{toast && <motion.div className="toast" role="status" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }}><span className="toast-check"><Check size={15} /></span>{toast}</motion.div>}</AnimatePresence>
   </div>;

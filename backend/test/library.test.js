@@ -14,7 +14,7 @@ test('story sources and saved items', { skip }, async t => {
     const base = `http://127.0.0.1:${server.address().port}/api`;
     t.after(async () => { server.close(); await stopMongo(); });
 
-    const cluster = await Cluster.create({ label: 'Launch', type: 'news' });
+    const cluster = await Cluster.create({ label: 'Launch', type: 'news', itemCount: 3 });
     const article = (n, source, extra = {}) => ({
         type: 'news', externalId: `n${n}`, title: `Launch report ${n}`, source,
         url: `https://example.test/${n}`, rawText: 'private article text',
@@ -56,6 +56,10 @@ test('story sources and saved items', { skip }, async t => {
         checkStory(feed.items);
         assert.equal(feed.items.find(item => !item.clusterId).sources, undefined);
         checkStory((await get('/items/search?q=launch')).items);
+
+        const covered = await get('/items?mode=explore&coverage=multiple');
+        assert.equal(covered.items.length, 1);
+        checkStory(covered.items);
     });
 
     await t.test('news can be saved and removed again', async () => {

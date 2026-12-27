@@ -1,5 +1,6 @@
 const express = require('express');
 const UserProfile = require('../models/UserProfile');
+const Cluster = require('../models/Cluster');
 const { rankItems } = require('../services/rankingService');
 const {
     findItems,
@@ -83,6 +84,16 @@ router.get('/', optionalAuth, async (req, res) => {
 
         if (req.query.topic) {
             filter.topicTags = String(req.query.topic);
+        }
+
+        // ?coverage=multiple: only stories reported in several articles.
+        if (req.query.coverage === 'multiple') {
+            filter.type = 'news';
+            filter.clusterId = {
+                $in: await Cluster.distinct('_id', {
+                    type: 'news', itemCount: { $gte: 2 }
+                })
+            };
         }
 
         // Explore mode ignores personal preferences and dismissed items.

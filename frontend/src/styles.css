@@ -1926,3 +1926,60 @@ h1, h2, h3 { font-family: Manrope, sans-serif; letter-spacing: -.65px; color: va
 .search-page .is-loading { opacity: .5; }
 .sources-panel a strong { margin-right: 4px; }
 .startup-error { display: grid; place-content: center; justify-items: center; gap: 24px; min-height: 100dvh; padding: 24px; }
+
+/* Story coverage */
+.coverage-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; color: var(--accent-ink); background: var(--accent-soft); font-weight: 700; }
+.search-wrap input { text-overflow: ellipsis; }
+
+/* Phones and tablets */
+/* The drawing needs more room than this to sit beside the text. */
+@media (max-width: 1180px) { .pulse-auth-visual { display: none; } }
+@media (min-width: 1181px) { .pulse-auth-features { max-width: 40%; } }
+
+.bottom-nav { display: none; }
+
+@media (max-width: 900px) {
+  /* The document scrolls. A second scroll area here would trap touch. */
+  .pulse-auth-page { display: block; padding: 0; overflow: clip; background: #fff; }
+  .pulse-auth-shell { min-height: 100dvh; border: 0; border-radius: 0; box-shadow: none; overflow: visible; }
+  .pulse-auth-nav { display: none; }
+  .pulse-auth-header { min-height: 64px; padding: 14px 24px; }
+  .pulse-auth-layout { display: flex; flex-direction: column; min-height: 0; }
+  /* Signing in comes first; the introduction follows. */
+  .pulse-auth-form-panel { order: -1; width: 100%; max-width: 520px; margin: 0 auto; padding: 24px 24px 32px; border: 0; }
+  .pulse-auth-intro { width: 100%; padding: 32px 24px 40px; border-top: 1px solid #edf0fa; }
+  .pulse-auth-intro > * { width: 100%; max-width: 472px; margin-inline: auto !important; }
+  .pulse-auth-intro > .pulse-auth-eyebrow { width: fit-content; }
+  .pulse-auth-visual, .pulse-auth-community { display: none; }
+}
+
+@media (max-width: 760px) {
+  /* Below 16px, iPhones zoom the page when a field is tapped. */
+  input, textarea, select, .search-wrap input, .pulse-auth-page input { font-size: 16px !important; }
+  .sidebar { visibility: hidden; transition: transform .25s ease, visibility .25s; }
+  .mobile-nav-open .sidebar { visibility: visible; }
+  .icon-button { min-width: 40px; min-height: 40px; }
+  .button-sm { min-height: 40px; }
+  .main-content { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+  .toast { left: 16px; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); max-width: none; }
+  .bottom-nav {
+    position: fixed; inset: auto 0 0; z-index: 20; display: grid; grid-template-columns: repeat(5, 1fr);
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border); background: color-mix(in srgb, var(--surface-solid) 92%, transparent); backdrop-filter: blur(18px);
+  }
+  .bottom-nav-item { display: grid; justify-items: center; align-content: center; gap: 3px; min-height: 50px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font-size: 11px; font-weight: 600; }
+  .bottom-nav-item.is-active { color: var(--accent-ink); background: var(--accent-soft); }
+  /* One swipeable row, so articles start higher up the screen. */
+  .pulse-interest-chips, .pulse-trending-chips, .explore-type-tabs {
+    display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  }
+  .pulse-interest-chips::-webkit-scrollbar, .pulse-trending-chips::-webkit-scrollbar, .explore-type-tabs::-webkit-scrollbar { display: none; }
+  .pulse-interest-chips > *, .pulse-trending-chips > *, .explore-type-tab { flex: 0 0 auto; white-space: nowrap; }
+  .pulse-dashboard-section-title p { display: none; }
+  .pulse-recommended-grid { margin-inline: -8px; }
+  /* The bottom bar already switches between these pages. */
+  .feed-tabs { display: none; }
+  .explore-type-tab { flex: 1 0 auto; padding: 0 9px; }
+  .explore-type-tab svg, .explore-type-tab span { display: none; }
+  .quiet-button, .text-button { min-height: 36px; }
+}
