@@ -9,6 +9,7 @@ const mongoose = require('mongoose');
 
 const healthRoutes = require('./routes/healthRoutes');
 const itemRoutes = require('./routes/itemRoutes');
+const storyRoutes = require('./routes/storyRoutes');
 const feedbackRoutes = require('./routes/feedbackRoutes');
 const profileRoutes = require('./routes/profileRoutes');
 const authRoutes = require('./routes/authRoutes');
@@ -71,6 +72,7 @@ app.use('/api', (req, res, next) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/items', itemRoutes);
+app.use('/api/stories', storyRoutes);
 app.use('/api/feedback', feedbackRoutes);
 app.use('/api/profiles', profileRoutes);
 

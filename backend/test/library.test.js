@@ -6,6 +6,8 @@ const skip = !hasMongod && 'mongod is not installed';
 
 test('story sources and saved items', { skip }, async t => {
     process.env.JWT_SECRET = 'x'.repeat(40);
+    process.env.OPENROUTER_API_KEY = 'test';
+    process.env.OPENROUTER_MODEL = 'test/model';
     const stopMongo = await startMongo();
     const Item = require('../src/models/Item');
     const Cluster = require('../src/models/Cluster');
@@ -60,6 +62,60 @@ test('story sources and saved items', { skip }, async t => {
         const covered = await get('/items?mode=explore&coverage=multiple');
         assert.equal(covered.items.length, 1);
         checkStory(covered.items);
+    });
+
+    await t.test('a story page lists its articles, papers and comparison', async () => {
+        const python = require('../src/services/pythonClusteringService');
+        const { updateStoryDetails } = require('../src/services/storyDetailsService');
+        const realFetch = global.fetch;
+        const story = () => get(`/stories/${cluster._id}`);
+        t.mock.method(console, 'error', () => {});
+
+        const plain = await story();
+        assert.deepEqual(plain.articles.map(({ source }) => source), ['Beta', 'Beta', 'Alpha']);
+        assert.equal(plain.comparison, null);
+        assert.deepEqual(plain.papers, []);
+        assert.ok(!JSON.stringify(plain).includes('private article text'));
+        assert.equal((await get('/stories/nonsense')).error, 'This story does not exist.');
+        assert.ok((await get('/stories/' + 'a'.repeat(24))).error);
+
+        const paper = await Item.create(article(9, 'arXiv', { type: 'paper', title: 'Launch theory' }));
+        python.relatePapers = async stories => ({ [stories[0].id]: [paper.id] });
+        await Item.updateMany({ clusterId: cluster._id }, { rawText: 'costs 40 dollars '.repeat(20) });
+        const reply = value => {
+            global.fetch = (url, options) => String(url).includes('openrouter')
+                ? Promise.resolve(new Response(JSON.stringify({
+                    choices: [{ message: { content: JSON.stringify(value) } }]
+                })))
+                : realFetch(url, options);
+        };
+        t.after(() => { global.fetch = realFetch; });
+
+        // An invented number makes the whole comparison unusable.
+        reply({ agreed: 'Both of the articles say that the new launch costs 99 dollars.' });
+        assert.equal((await updateStoryDetails()).failed, 1);
+        assert.equal((await story()).comparison, null);
+
+        reply({
+            agreed: 'Both of the articles say that the new launch costs 40 dollars.',
+            unique: [
+                { source: 'Alpha', detail: 'Only this one mentions the 40 dollars price.' },
+                { source: 'Beta', detail: 'It will reach exactly 7 countries next year.' },
+                { source: 'Nobody', detail: 'This source is not part of the story.' }
+            ]
+        });
+        assert.equal((await updateStoryDetails()).compared, 1);
+        assert.equal((await updateStoryDetails()).compared, 0);
+        const full = await story();
+        assert.match(full.comparison.agreed, /40 dollars/);
+        assert.deepEqual(full.comparison.unique.map(({ source }) => source), ['Alpha']);
+        assert.deepEqual(full.papers.map(({ title }) => title), ['Launch theory']);
+
+        // A new article makes the old comparison out of date.
+        const late = await Item.create(article(5, 'Delta', { clusterId: cluster._id }));
+        assert.equal((await story()).comparison, null);
+        await Item.deleteMany({ _id: { $in: [late._id, paper._id] } });
+        global.fetch = realFetch;
     });
 
     await t.test('news can be saved and removed again', async () => {

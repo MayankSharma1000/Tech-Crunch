@@ -8,6 +8,7 @@ const ingestNews = require('./newsIngestion');
 const {
     summarizePendingItems
 } = require('../services/summaryService');
+const { updateStoryDetails } = require('../services/storyDetailsService');
 const { applyRetention } = require('../services/retentionService');
 const {
     startRun,
@@ -159,7 +160,17 @@ const runIngestion = async ({ trigger = 'manual' } = {}) => {
             );
         }
 
-        // 4. Generate summaries for pending news items.
+        // 4. Compare the sources of each story and link related papers. This
+        // comes before the summaries, which can use up the daily AI quota.
+        try {
+            stats.storyDetails = await updateStoryDetails();
+            console.log('Story details:', JSON.stringify(stats.storyDetails));
+        } catch (error) {
+            stats.storyDetailsError = error.message;
+            console.error('Story details failed:', error.message);
+        }
+
+        // 5. Generate summaries for pending news items.
         // Summary failures must not prevent ingestion statistics
         // from being recorded.
         try {
@@ -182,7 +193,7 @@ const runIngestion = async ({ trigger = 'manual' } = {}) => {
             );
         }
 
-        // 5. Remove (or, by default, only count) items past their retention.
+        // 6. Remove (or, by default, only count) items past their retention.
         try {
             stats.retention = await applyRetention();
         } catch (error) {
@@ -190,7 +201,7 @@ const runIngestion = async ({ trigger = 'manual' } = {}) => {
             console.error('Retention failed:', error.message);
         }
 
-        // 6. Record final statistics.
+        // 7. Record final statistics.
         stats.durationSeconds = Number(
             ((Date.now() - startedAt) / 1000).toFixed(2)
         );

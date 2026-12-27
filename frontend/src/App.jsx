@@ -16,9 +16,10 @@ import {
   Sparkles, Sun, ThumbsDown, ThumbsUp, X,
   Zap
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from './api';
 import SearchResults from './SearchResults';
+import StoryPage from './StoryPage';
 import { topics as availableTopics } from './topics';
 
 const cx = (...classes) => classes.filter(Boolean).join(' ');
@@ -32,6 +33,8 @@ const dateLabel = value => {
   if (days === 1) return 'Yesterday';
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };
+// A story has its own address, so it can be shared and closed with Back.
+const storyFromAddress = () => window.location.hash.match(/^#story\/([a-f0-9]{24})$/)?.[1] || null;
 const shortName = profile => profile?.name?.trim()?.split(/\s+/)[0] || 'there';
 
 function IconButton({ label, onClick, children, active = false, className = '' }) {
@@ -154,12 +157,10 @@ function ResearchCard({ item, onFeedback, feedbackAction, saved, onSave, onOpen 
   </motion.article>;
 }
 
-function NewsCard({ item, onOpen, onFeedback, feedbackAction, saved, onSave }) {
-  const [showSources, setShowSources] = useState(false);
+function NewsCard({ item, onOpen, onOpenStory, onFeedback, feedbackAction, saved, onSave }) {
   const [imageFailed, setImageFailed] = useState(false);
-  const sources = item.sources || [];
+  const hasTimeline = item.clusterId && item.articleCount > 1;
   const sourceCount = item.sourceCount || 1;
-  const hiddenArticles = (item.articleCount || 0) - sources.length;
   return <motion.article layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} whileHover={{ y: -2 }} transition={{ duration: 0.22 }} className="content-card news-card">
     {item.imageUrl && !imageFailed && (
       <div className="news-visual">
@@ -183,16 +184,10 @@ function NewsCard({ item, onOpen, onFeedback, feedbackAction, saved, onSave }) {
     <div className="meta-line"><span>{item.source || 'Industry news'}</span><span className="meta-separator">·</span>{sourceCount > 1 ? <span className="coverage-badge"><Layers3 size={12} /> {sourceCount} sources</span> : <span>1 source</span>}</div>
     <p className="summary-text summary-clamp">{item.summary || item.description || 'Read the original report for the complete details.'}</p>
     <TopicPills items={item.topicTags || item.tags || []} />
-    <AnimatePresence initial={false}>
-      {showSources && <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="sources-panel">
-        {sources.map(source => <a key={source.url} href={source.url} target="_blank" rel="noreferrer"><span><strong>{source.name}</strong> {source.title}</span><ExternalLink size={13} /></a>)}
-        {hiddenArticles > 0 && <p>And {hiddenArticles} more {hiddenArticles === 1 ? 'article' : 'articles'}.</p>}
-      </motion.div>}
-    </AnimatePresence>
     <div className="card-actions">
       <button className="button-primary button-sm" onClick={() => onOpen(item)}>Read story <ArrowUpRight size={15} /></button>
       <button className={cx('button-secondary button-sm', saved && 'button-selected')} onClick={() => onSave(item)}>{saved ? <BookmarkCheck size={15} /> : <Bookmark size={15} />}{saved ? 'Saved' : 'Save'}</button>
-      {sources.length > 1 && <button className="button-secondary button-sm" aria-expanded={showSources} onClick={() => setShowSources(!showSources)}><Layers3 size={15} />{showSources ? 'Hide sources' : 'View sources'}</button>}
+      {hasTimeline && <button className="button-secondary button-sm" onClick={() => onOpenStory(item)}><Layers3 size={15} />See timeline</button>}
       <div className="feedback-actions">
         <IconButton label={feedbackAction === 'like' ? 'Unlike story' : 'Like story'} active={feedbackAction === 'like'} onClick={() => onFeedback?.(item, 'like')}><ThumbsUp size={15} /></IconButton>
         <IconButton label={feedbackAction === 'dismiss' ? 'Undo not for me' : 'Not for me'} active={feedbackAction === 'dismiss'} onClick={() => onFeedback?.(item, 'dismiss')}><ThumbsDown size={15} /></IconButton>
@@ -665,16 +660,54 @@ export default function App() {
   const searchRef = useRef(null);
   const isSearching = Boolean(query.trim());
 
-  // Going to a page always leaves the search results.
-  const setPage = useCallback(nextPage => {
-    setQuery('');
-    setCurrentPage(nextPage);
+  const [storyId, setStoryId] = useState(storyFromAddress);
+  // Where the list was, so closing a story returns to the same card.
+  const listScroll = useRef(null);
+
+  useEffect(() => {
+    const follow = () => setStoryId(storyFromAddress());
+    window.addEventListener('popstate', follow);
+    return () => window.removeEventListener('popstate', follow);
   }, []);
 
+  useLayoutEffect(() => {
+    if (storyId) window.scrollTo({ top: 0, behavior: 'instant' });
+    else if (listScroll.current !== null) {
+      window.scrollTo({ top: listScroll.current, behavior: 'instant' });
+      listScroll.current = null;
+    }
+  }, [storyId]);
+
+  const openStory = useCallback(item => {
+    listScroll.current = window.scrollY;
+    window.history.pushState({ fromList: true }, '', `#story/${item.clusterId}`);
+    setStoryId(String(item.clusterId));
+  }, []);
+
+  const leaveStory = useCallback(() => {
+    if (!storyFromAddress()) return;
+    listScroll.current = null;
+    window.history.pushState(null, '', window.location.pathname + window.location.search);
+    setStoryId(null);
+  }, []);
+
+  const closeStory = () => {
+    if (window.history.state?.fromList) window.history.back();
+    else leaveStory();
+  };
+
+  // Going to a page always leaves the search results and any open story.
+  const setPage = useCallback(nextPage => {
+    leaveStory();
+    setQuery('');
+    setCurrentPage(nextPage);
+  }, [leaveStory]);
+
   const searchFor = useCallback(text => {
+    leaveStory();
     setQuery(text);
     window.scrollTo({ top: 0 });
-  }, []);
+  }, [leaveStory]);
 
   useEffect(() => {
     const focusSearch = event => {
@@ -1000,7 +1033,7 @@ export default function App() {
   const renderCard = item => {
     const Card = item.type === 'paper' ? ResearchCard : NewsCard;
     const id = idOf(item);
-    return <Card key={id} item={item} saved={savedIds.includes(id)} feedbackAction={feedback[id]} onSave={handleSave} onFeedback={handleFeedback} onOpen={openItem} />;
+    return <Card key={id} item={item} saved={savedIds.includes(id)} feedbackAction={feedback[id]} onSave={handleSave} onFeedback={handleFeedback} onOpen={openItem} {...(item.type !== 'paper' && { onOpenStory: openStory })} />;
   };
 
   const visiblePapers = papers.slice((papersPage - 1) * 10, papersPage * 10);
@@ -1052,9 +1085,12 @@ export default function App() {
     <div className={cx('app-layout', mobileNav && 'mobile-nav-open')}>
       <Sidebar page={page} setPage={p => { setPage(p); setMobileNav(false); }} collapsed={collapsed} setCollapsed={setCollapsed} profile={profile} />
       <div className="main-column">
-        <Header query={query} setQuery={setQuery} searchRef={searchRef} theme={theme} setTheme={setTheme} onMobileMenu={() => setMobileNav(!mobileNav)} onProfile={() => setPage('profile')} />
+        <Header query={query} setQuery={text => { if (text.trim()) leaveStory(); setQuery(text); }} searchRef={searchRef} theme={theme} setTheme={setTheme} onMobileMenu={() => setMobileNav(!mobileNav)} onProfile={() => setPage('profile')} />
         {staleMessage && <div className="notice-banner" role="alert"><span>Couldn’t refresh</span><p>You may be seeing older items. {staleMessage}</p><button onClick={retry}>Try again <ArrowRight size={14} /></button></div>}
         <main className="main-content">
+          {storyId && <StoryPage id={storyId} onBack={closeStory} onTopic={searchFor} onNotify={notify} savedIds={savedIds} onSave={handleSave} loading={<Loading />} renderError={(message, onRetry) => <ErrorState title="This story didn’t load" message={message} onRetry={onRetry} />} />}
+          {/* Kept in place under a story, so its position and search stay. */}
+          <div hidden={Boolean(storyId)}>
           {isSearching && <SearchResults query={query.trim()} onClear={() => setQuery('')} renderItem={renderCard} />}
           {!isSearching && ['feed', 'explore', 'research', 'news', 'saved', 'liked', 'disliked'].includes(page) && <div className={cx('feed-layout', page === 'feed' && 'feed-layout-dashboard')}>
             <section className="feed-main">
@@ -1288,10 +1324,11 @@ export default function App() {
           </div>}
           {!isSearching && page === 'topics' && <TopicsPage profile={profile} onUpdate={updateProfile} />}
           {!isSearching && page === 'profile' && <ProfilePage profile={profile} onEditTopics={() => setPage('topics')} onLogout={handleLogout} />}
+          </div>
         </main>
       </div>
     </div>
-    <MobileNav page={isSearching ? '' : page} setPage={setPage} />
+    <MobileNav page={isSearching || storyId ? '' : page} setPage={setPage} />
     <AnimatePresence>{showOnboarding && <OnboardingModal initialTopics={profile?.topics || []} onClose={() => {}} onComplete={completeOnboarding} />}</AnimatePresence>
     <AnimatePresence>{toast && <motion.div className="toast" role="status" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }}><span className="toast-check"><Check size={15} /></span>{toast}</motion.div>}</AnimatePresence>
   </div>;
