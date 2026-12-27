@@ -76,7 +76,7 @@ Production Operation
 
 Web server (Render): set NODE_ENV=production, MONGODB_URI, JWT_SECRET (32+ characters), FRONTEND_URL, OPENROUTER_API_KEY and OPENROUTER_MODEL. Use /api/health/live as the health check path.
 
-Ingestion: .github/workflows/ingest.yml runs npm run ingest every day at 02:17 UTC, and on demand from the Actions tab. It needs the repository secrets MONGODB_URI, OPENROUTER_API_KEY and OPENROUTER_MODEL, and the database must accept connections from GitHub's runners. Scheduled workflows only run from the default branch, and GitHub pauses them after 60 days without repository activity.
+Ingestion: .github/workflows/ingest.yml runs npm run ingest every day at 02:17 UTC, and on demand from the Actions tab. It needs the repository secrets MONGODB_URI, OPENROUTER_API_KEY and OPENROUTER_MODEL (if that model is unavailable, the models in OPENROUTER_FALLBACK_MODELS are tried), and the database must accept connections from GitHub's runners. Scheduled workflows only run from the default branch, and GitHub pauses them after 60 days without repository activity.
 
 Every run is recorded in the ingestionruns collection for 90 days. Only one run can be active at a time; a run that stops reporting for 10 minutes is marked abandoned.
 
