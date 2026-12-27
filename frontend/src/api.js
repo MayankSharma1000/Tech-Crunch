@@ -119,6 +119,10 @@ export const api = {
     return request(`/items/search?${params}`, { signal });
   },
 
+  async getStory(id, signal) {
+    return request(`/stories/${id}`, { signal });
+  },
+
   async getSavedItems() {
     return request('/feedback/saved');
   },

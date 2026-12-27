@@ -1,7 +1,10 @@
-"""Groups news articles that report the same event.
+"""Groups news articles that report the same event, and finds related papers.
 
 Reads {"items": [{id, title, text, source, official, publishedAt}]} from stdin
 and writes a list of groups of ids to stdout. Ungrouped articles are left out.
+
+Given {"stories": [{id, text}], "papers": [{id, title, text}]} instead, it
+writes {story id: [paper ids]}. Stories without a good match are left out.
 """
 import json
 import sys
@@ -19,6 +22,9 @@ MIN_TITLE_SIMILARITY = 0.15
 SAME_SOURCE_THRESHOLD = 0.60
 MAX_DAYS_APART = 3
 LEAD_LENGTH = 1500
+# News and abstracts share little wording, so even good matches score low.
+PAPER_THRESHOLD = 0.125
+MAX_PAPERS = 3
 
 
 def similarity(documents):
@@ -94,5 +100,46 @@ def group_articles(items):
     return [[items[index]["id"] for index in group] for group in groups.values()]
 
 
+def relate_papers(stories, papers):
+    if not stories or not papers:
+        return {}
+
+    news = [story["text"] for story in stories]
+    abstracts = [
+        f"{paper['title']} {paper['title']} {paper['text']}" for paper in papers
+    ]
+    # Words found in a single text, or in very many, say nothing about a match.
+    vectorizer = TfidfVectorizer(
+        stop_words="english",
+        sublinear_tf=True,
+        ngram_range=(1, 2),
+        min_df=2,
+        max_df=0.2,
+    )
+    try:
+        vectorizer.fit(abstracts + news)
+    except ValueError:  # Too few texts to compare.
+        return {}
+
+    scores = cosine_similarity(
+        vectorizer.transform(news), vectorizer.transform(abstracts)
+    )
+    related = {}
+    for story, row in zip(stories, scores):
+        best = [
+            index
+            for index in row.argsort()[::-1][:MAX_PAPERS]
+            if row[index] >= PAPER_THRESHOLD
+        ]
+        if best:
+            related[story["id"]] = [papers[index]["id"] for index in best]
+    return related
+
+
 if __name__ == "__main__":
-    json.dump(group_articles(json.load(sys.stdin)["items"]), sys.stdout)
+    data = json.load(sys.stdin)
+    if "stories" in data:
+        result = relate_papers(data["stories"], data["papers"])
+    else:
+        result = group_articles(data["items"])
+    json.dump(result, sys.stdout)

@@ -15,8 +15,7 @@ const TIMEOUT_MS = Number(process.env.PYTHON_TIMEOUT_MS) || 60000;
 const unavailable = message =>
     Object.assign(new Error(message), { code: 'PYTHON_UNAVAILABLE' });
 
-// Returns groups of article ids that report the same event.
-const groupArticles = items => {
+const runPython = input => {
     return new Promise((resolve, reject) => {
         const child = spawn(pythonExecutable, [pythonScript], {
             stdio: ['pipe', 'pipe', 'pipe']
@@ -73,8 +72,15 @@ const groupArticles = items => {
             reject(error);
         });
 
-        child.stdin.end(JSON.stringify({ items }));
+        child.stdin.end(JSON.stringify(input));
     });
 };
 
-module.exports = { groupArticles };
+// Returns groups of article ids that report the same event.
+const groupArticles = items => runPython({ items });
+
+// Returns { storyId: [paperId] }, best match first. Stories without a good
+// match are left out.
+const relatePapers = (stories, papers) => runPython({ stories, papers });
+
+module.exports = { groupArticles, relatePapers };
