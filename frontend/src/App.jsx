@@ -17,8 +17,9 @@ import {
   Sparkles, Sun, ThumbsDown, ThumbsUp, X,
   Zap
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
+import SearchResults from './SearchResults';
 import { topics as availableTopics, demoPapers, demoStories } from './demoData';
 
 const cx = (...classes) => classes.filter(Boolean).join(' ');
@@ -90,13 +91,15 @@ function Sidebar({ page, setPage, collapsed, setCollapsed, profile }) {
   </aside>;
 }
 
-function Header({ query, setQuery, theme, setTheme, onMobileMenu, onProfile }) {
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+
+function Header({ query, setQuery, searchRef, theme, setTheme, onMobileMenu, onProfile }) {
   return <header className="topbar">
     <IconButton label="Open navigation" className="mobile-menu" onClick={onMobileMenu}><Menu size={20} /></IconButton>
     <div className="search-wrap">
       <Search size={17} />
-      <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search papers, topics, or news..." aria-label="Search papers, topics, or news" />
-      <kbd>⌘ K</kbd>
+      <input ref={searchRef} type="text" enterKeyHint="search" maxLength={100} value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { setQuery(''); e.currentTarget.blur(); } }} placeholder="Search papers, topics, or news..." aria-label="Search papers, topics, or news" aria-keyshortcuts="Meta+K Control+K" />
+      {query ? <button type="button" className="search-clear" aria-label="Clear search" onClick={() => { setQuery(''); searchRef.current?.focus(); }}><X size={15} /></button> : <kbd>{isMac ? '⌘ K' : 'Ctrl K'}</kbd>}
     </div>
     <div className="topbar-actions">
       <IconButton label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
@@ -186,7 +189,7 @@ function NewsCard({ item, onOpen, onFeedback, feedbackAction }) {
   </motion.article>;
 }
 
-function RightRail({ page, profile, papers, stories, savedCount, onEditTopics, setPage }) {
+function RightRail({ page, profile, papers, stories, savedCount, onEditTopics, setPage, onSearch }) {
   const userTopics = profile?.topics || [];
   return <aside className="right-rail">
     {page === 'feed' ? <section className="rail-card interest-rail">
@@ -208,7 +211,7 @@ function RightRail({ page, profile, papers, stories, savedCount, onEditTopics, s
     </section>
     <section className="rail-card trending-rail">
       <div className="rail-heading"><div><span className="eyebrow">EXPLORE</span><h3>Popular topics</h3></div><button className="small-text-link" onClick={() => setPage('topics')}>View all</button></div>
-      {['AI Agents', 'Multimodal AI', 'AI Safety', 'Robotics'].map((topic, index) => <button key={topic} className="trending-row" onClick={() => setPage('topics')}><span className="trend-rank">0{index + 1}</span><span>{topic}</span><ArrowUpRight size={14} /></button>)}
+      {['AI Agents', 'Multimodal AI', 'AI Safety', 'Robotics'].map((topic, index) => <button key={topic} className="trending-row" onClick={() => onSearch(topic)}><span className="trend-rank">0{index + 1}</span><span>{topic}</span><ArrowUpRight size={14} /></button>)}
     </section>
     <div className="rail-footer"><ShieldCheck size={15} /><span>Always traceable to original sources.</span></div>
   </aside>;
@@ -625,7 +628,7 @@ export default function App() {
   const [authUser, setAuthUser] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
   const [theme, setTheme] = useState(() => localStorage.getItem('sasi-theme') || 'light');
-  const [page, setPage] = useState(() => {
+  const [page, setCurrentPage] = useState(() => {
     const savedPage = localStorage.getItem('sasi-current-page');
     const validPages = ['feed', 'explore', 'research', 'news', 'saved', 'topics', 'profile'];
 
@@ -640,6 +643,32 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileNav, setMobileNav] = useState(false);
   const [query, setQuery] = useState('');
+  const searchRef = useRef(null);
+  const isSearching = Boolean(query.trim());
+
+  // Going to a page always leaves the search results.
+  const setPage = useCallback(nextPage => {
+    setQuery('');
+    setCurrentPage(nextPage);
+  }, []);
+
+  const searchFor = useCallback(text => {
+    setQuery(text);
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  useEffect(() => {
+    const focusSearch = event => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k' && searchRef.current) {
+        event.preventDefault();
+        searchRef.current.focus();
+        searchRef.current.select();
+      }
+    };
+    window.addEventListener('keydown', focusSearch);
+    return () => window.removeEventListener('keydown', focusSearch);
+  }, []);
+
   const [profile, setProfile] = useState(() => {
     try { return JSON.parse(localStorage.getItem('sasi-profile')) || { name: 'AI Explorer', topics: [], likedTopics: [], goal: 'student', project: '' }; }
     catch { return { name: 'AI Explorer', topics: [], likedTopics: [], goal: 'student', project: '' }; }
@@ -713,7 +742,7 @@ export default function App() {
     if (authUser) localStorage.setItem('sasi-profile', JSON.stringify(profile));
   }, [profile, authUser]);
   useEffect(() => { localStorage.setItem('sasi-feedback', JSON.stringify(feedback)); }, [feedback]);
-  useEffect(() => { setPapersPage(1); setStoriesPage(1); }, [page, query]);
+  useEffect(() => { setPapersPage(1); setStoriesPage(1); }, [page]);
 
   const loadFeed = useCallback(async (mode = 'personalized', profileOverride = null) => {
     try {
@@ -929,10 +958,8 @@ export default function App() {
     else notify('The original source link is not available for this item yet.');
   };
 
-  const filteredPapers = useMemo(() => papers.filter(item => `${item.title || ''} ${item.summary || item.abstract || ''} ${(item.topicTags || item.tags || []).join(' ')}`.toLowerCase().includes(query.toLowerCase())), [papers, query]);
-  const filteredStories = useMemo(() => stories.filter(item => `${item.title || ''} ${item.summary || item.description || ''} ${(item.topicTags || item.tags || []).join(' ')}`.toLowerCase().includes(query.toLowerCase())), [stories, query]);
-  const visiblePapers = filteredPapers.slice((papersPage - 1) * 10, papersPage * 10);
-  const visibleStories = filteredStories.slice((storiesPage - 1) * 10, storiesPage * 10);
+  const visiblePapers = papers.slice((papersPage - 1) * 10, papersPage * 10);
+  const visibleStories = stories.slice((storiesPage - 1) * 10, storiesPage * 10);
 
   const updateProfile = async next => {
     try {
@@ -977,6 +1004,7 @@ export default function App() {
       localStorage.removeItem(key);
     }
 
+    setQuery('');
     setAuthUser(null);
     setShowOnboarding(false);
     setProfile({
@@ -1006,10 +1034,13 @@ export default function App() {
     <div className={cx('app-layout', mobileNav && 'mobile-nav-open')}>
       <Sidebar page={page} setPage={p => { setPage(p); setMobileNav(false); }} collapsed={collapsed} setCollapsed={setCollapsed} profile={profile} />
       <div className="main-column">
-        <Header query={query} setQuery={setQuery} theme={theme} setTheme={setTheme} onMobileMenu={() => setMobileNav(!mobileNav)} onProfile={() => setPage('profile')} />
+        <Header query={query} setQuery={setQuery} searchRef={searchRef} theme={theme} setTheme={setTheme} onMobileMenu={() => setMobileNav(!mobileNav)} onProfile={() => setPage('profile')} />
         {apiStatus === 'demo' && <div className="demo-banner"><span><Sparkles size={15} /> Preview mode</span><p>Showing sample content because the API isn't connected yet.</p><button onClick={() => { loadFeed(); notify('Checking the API connection…'); }}>Retry connection <ArrowRight size={14} /></button></div>}
         <main className="main-content">
-          {['feed', 'explore', 'research', 'news', 'saved', 'liked', 'disliked'].includes(page) && <div className={cx('feed-layout', page === 'feed' && 'feed-layout-dashboard')}>
+          {isSearching && <SearchResults query={query.trim()} onClear={() => setQuery('')} renderItem={item => item.type === 'paper'
+            ? <ResearchCard key={idOf(item)} item={item} saved={savedIds.includes(idOf(item))} feedbackAction={feedback[idOf(item)]} onSave={handleSave} onFeedback={handleFeedback} onOpen={openItem} />
+            : <NewsCard key={idOf(item)} item={item} feedbackAction={feedback[idOf(item)]} onFeedback={handleFeedback} onOpen={openItem} />} />}
+          {!isSearching && ['feed', 'explore', 'research', 'news', 'saved', 'liked', 'disliked'].includes(page) && <div className={cx('feed-layout', page === 'feed' && 'feed-layout-dashboard')}>
             <section className="feed-main">
               {page !== 'feed' && <div className="welcome-heading">
                 <div><div className="eyebrow"><span className="live-dot" /> YOUR PERSONAL BRIEFING</div><h1>{page === 'feed' ? `Good day, ${shortName(profile)}.` : pageTitle}</h1><p>{page === 'feed' ? 'A little more signal. A lot less noise.' : page === 'explore' ? 'Browse the full collection. No favorite topics required.' : page === 'research' ? 'Research worth your attention, explained clearly.' : page === 'news' ? 'Important AI developments, gathered from across the industry.' : 'The papers and stories you want to come back to.'}</p></div>
@@ -1044,7 +1075,7 @@ export default function App() {
       <div className="pulse-interest-chips">
         {(profile?.topics?.length ? profile.topics : ['Artificial Intelligence', 'Machine Learning', 'LLMs']).slice(0, 7).map((topic, index) => {
           const label = typeof topic === 'string' ? topic : topic.name || topic.label || topic.title || String(topic);
-          return <button key={label} className={`pulse-interest-chip pulse-chip-${index % 5}`} onClick={() => { setQuery(label); setPage('explore'); }}>{label}</button>;
+          return <button key={label} className={`pulse-interest-chip pulse-chip-${index % 5}`} onClick={() => searchFor(label)}>{label}</button>;
         })}
       </div>
     </div>
@@ -1063,9 +1094,9 @@ export default function App() {
     <div className="pulse-trending-chips">
       {(availableTopics || []).slice(0, 6).map((topic, index) => {
         const label = typeof topic === 'string' ? topic : topic.name || topic.label || topic.title || String(topic);
-        return <button key={label} className={`pulse-trend-chip pulse-chip-${index % 5}`} onClick={() => { setQuery(label); setPage('explore'); }}><span>#</span>{label}</button>;
+        return <button key={label} className={`pulse-trend-chip pulse-chip-${index % 5}`} onClick={() => searchFor(label)}><span>#</span>{label}</button>;
       })}
-      {!(availableTopics || []).length && ['AI Agents', 'Large Language Models', 'Computer Vision', 'Robotics', 'AI Safety'].map((topic, index) => <button key={topic} className={`pulse-trend-chip pulse-chip-${index % 5}`} onClick={() => { setQuery(topic); setPage('explore'); }}><span>#</span>{topic}</button>)}
+      {!(availableTopics || []).length && ['AI Agents', 'Large Language Models', 'Computer Vision', 'Robotics', 'AI Safety'].map((topic, index) => <button key={topic} className={`pulse-trend-chip pulse-chip-${index % 5}`} onClick={() => searchFor(topic)}><span>#</span>{topic}</button>)}
     </div>
   </section>
 
@@ -1080,20 +1111,20 @@ export default function App() {
     </div>
 
     <div className="pulse-recommended-grid">
-      {filteredPapers.slice(0, 3).map(item => (
+      {papers.slice(0, 3).map(item => (
         <ResearchCard key={`recommended-${idOf(item)}`} item={item}
           saved={savedIds.includes(idOf(item))}
           feedbackAction={feedback[idOf(item)]}
           onSave={handleSave} onFeedback={handleFeedback} onOpen={openItem} />
       ))}
-      {filteredStories.slice(0, 2).map(item => (
+      {stories.slice(0, 2).map(item => (
         <NewsCard key={`recommended-${idOf(item)}`} item={item}
           onOpen={openItem} onFeedback={handleFeedback}
           feedbackAction={feedback[idOf(item)]} />
       ))}
     </div>
 
-    {!filteredPapers.length && !filteredStories.length && (
+    {!papers.length && !stories.length && (
       <EmptyState title="Your feed is warming up"
         description="New research and AI stories will appear here when available."
         action="Explore all" onAction={() => setPage('explore')} />
@@ -1110,14 +1141,14 @@ export default function App() {
       <button className="quiet-button" onClick={() => setPage('research')}>All papers <ArrowRight size={14} /></button>
     </div>
     <div className="pulse-recommended-grid">
-      {filteredPapers.slice(0, 5).map(item => (
+      {papers.slice(0, 5).map(item => (
         <ResearchCard key={`paper-${idOf(item)}`} item={item}
           saved={savedIds.includes(idOf(item))}
           feedbackAction={feedback[idOf(item)]}
           onSave={handleSave} onFeedback={handleFeedback} onOpen={openItem} />
       ))}
     </div>
-    {!filteredPapers.length && (
+    {!papers.length && (
       <EmptyState title="No papers available yet"
         description="Research papers will appear here as they are collected."
         action="Explore research" onAction={() => setPage('research')} />
@@ -1134,13 +1165,13 @@ export default function App() {
       <button className="quiet-button" onClick={() => setPage('news')}>All stories <ArrowRight size={14} /></button>
     </div>
     <div className="pulse-recommended-grid">
-      {filteredStories.slice(0, 5).map(item => (
+      {stories.slice(0, 5).map(item => (
         <NewsCard key={`story-${idOf(item)}`} item={item}
           onOpen={openItem} onFeedback={handleFeedback}
           feedbackAction={feedback[idOf(item)]} />
       ))}
     </div>
-    {!filteredStories.length && (
+    {!stories.length && (
       <EmptyState title="No stories available yet"
         description="New AI industry stories will appear here when available."
         action="Explore news" onAction={() => setPage('news')} />
@@ -1169,7 +1200,7 @@ export default function App() {
                     className={cx('explore-type-tab', exploreTab === 'research' && 'explore-type-tab-active')}
                     onClick={() => { setExploreTab('research'); setPapersPage(1); }}
                   >
-                    <FileText size={16} /> Research Papers <span>{filteredPapers.length}</span>
+                    <FileText size={16} /> Research Papers <span>{papers.length}</span>
                   </button>
                   <button
                     type="button"
@@ -1178,7 +1209,7 @@ export default function App() {
                     className={cx('explore-type-tab', exploreTab === 'news' && 'explore-type-tab-active')}
                     onClick={() => { setExploreTab('news'); setStoriesPage(1); }}
                   >
-                    <Newspaper size={16} /> Industry News <span>{filteredStories.length}</span>
+                    <Newspaper size={16} /> Industry News <span>{stories.length}</span>
                   </button>
                 </div>
 
@@ -1196,8 +1227,8 @@ export default function App() {
                       />
                     ))}
                   </div>
-                  <Pagination page={papersPage} total={filteredPapers.length} onChange={setPapersPage} />
-                  {!filteredPapers.length && <EmptyState title="No papers found" description="Try another search or topic." />}
+                  <Pagination page={papersPage} total={papers.length} onChange={setPapersPage} />
+                  {!papers.length && <EmptyState title="No papers found" description="New items will appear here as they are collected." />}
                 </>}
 
                 {exploreTab === 'news' && <>
@@ -1212,12 +1243,12 @@ export default function App() {
                       />
                     ))}
                   </div>
-                  <Pagination page={storiesPage} total={filteredStories.length} onChange={setStoriesPage} />
-                  {!filteredStories.length && <EmptyState title="No stories found" description="Try another search or topic." />}
+                  <Pagination page={storiesPage} total={stories.length} onChange={setStoriesPage} />
+                  {!stories.length && <EmptyState title="No stories found" description="New items will appear here as they are collected." />}
                 </>}
               </>}
-              {page === 'research' && <><SectionHeading eyebrow="THE RESEARCH FRONTIER" title="Papers for curious minds" description="Explore recent work across AI, machine learning, and beyond." /><div className="cards-stack">{visiblePapers.map(item => <ResearchCard key={idOf(item)} item={item} saved={savedIds.includes(idOf(item))} feedbackAction={feedback[idOf(item)]} onSave={handleSave} onFeedback={handleFeedback} onOpen={openItem} />)}</div><Pagination page={papersPage} total={filteredPapers.length} onChange={setPapersPage} />{!filteredPapers.length && <EmptyState title="No papers found" description="Try a different search term." />}</>}
-              {page === 'news' && <><SectionHeading eyebrow="WHAT'S HAPPENING" title="AI, beyond the headlines" description="Related coverage brought together, so you can see the bigger picture." /><div className="cards-stack">{visibleStories.map(item => <NewsCard key={idOf(item)} item={item} onOpen={openItem} onFeedback={handleFeedback} feedbackAction={feedback[idOf(item)]} />)}</div><Pagination page={storiesPage} total={filteredStories.length} onChange={setStoriesPage} />{!filteredStories.length && <EmptyState title="No stories found" description="Try a different search term." />}</>}
+              {page === 'research' && <><SectionHeading eyebrow="THE RESEARCH FRONTIER" title="Papers for curious minds" description="Explore recent work across AI, machine learning, and beyond." /><div className="cards-stack">{visiblePapers.map(item => <ResearchCard key={idOf(item)} item={item} saved={savedIds.includes(idOf(item))} feedbackAction={feedback[idOf(item)]} onSave={handleSave} onFeedback={handleFeedback} onOpen={openItem} />)}</div><Pagination page={papersPage} total={papers.length} onChange={setPapersPage} />{!papers.length && <EmptyState title="No papers found" description="New items will appear here as they are collected." />}</>}
+              {page === 'news' && <><SectionHeading eyebrow="WHAT'S HAPPENING" title="AI, beyond the headlines" description="Related coverage brought together, so you can see the bigger picture." /><div className="cards-stack">{visibleStories.map(item => <NewsCard key={idOf(item)} item={item} onOpen={openItem} onFeedback={handleFeedback} feedbackAction={feedback[idOf(item)]} />)}</div><Pagination page={storiesPage} total={stories.length} onChange={setStoriesPage} />{!stories.length && <EmptyState title="No stories found" description="New items will appear here as they are collected." />}</>}
               {page === 'saved' && <><SectionHeading eyebrow="YOUR READING LIST" title="Saved for later" description="A quiet corner for the ideas you don't want to lose." /><div className="cards-stack">{savedItems.map(item => (item.type === 'paper' || item._viewType === 'paper') ? <ResearchCard key={idOf(item)} item={item} saved onSave={handleSave} onFeedback={handleFeedback} onOpen={openItem} /> : <NewsCard key={idOf(item)} item={item} onOpen={openItem} onFeedback={handleFeedback} feedbackAction={feedback[idOf(item)]} />)}</div>{!savedItems.length && <EmptyState title="Nothing saved just yet" description="When you find something worth revisiting, save it here." action="Explore your feed" onAction={() => setPage('feed')} />}</>}
               {page === 'liked' && <>
                 <SectionHeading
@@ -1259,10 +1290,10 @@ export default function App() {
               </>}
               {page !== 'feed' && <footer className="content-footer"><Brand compact /><span>Curiosity, with a little more clarity.</span><a href="https://arxiv.org/" target="_blank" rel="noreferrer">Explore original research <ExternalLink size={13} /></a></footer>}
             </section>
-            {page !== 'feed' && <RightRail page={page} profile={profile} papers={papers} stories={stories} savedCount={savedIds.length} onEditTopics={() => setPage('topics')} setPage={setPage} />}
+            {page !== 'feed' && <RightRail page={page} profile={profile} papers={papers} stories={stories} savedCount={savedIds.length} onEditTopics={() => setPage('topics')} setPage={setPage} onSearch={searchFor} />}
           </div>}
-          {page === 'topics' && <TopicsPage profile={profile} onUpdate={updateProfile} />}
-          {page === 'profile' && <ProfilePage profile={profile} onEditTopics={() => setPage('topics')} onLogout={handleLogout} apiStatus={apiStatus} />}
+          {!isSearching && page === 'topics' && <TopicsPage profile={profile} onUpdate={updateProfile} />}
+          {!isSearching && page === 'profile' && <ProfilePage profile={profile} onEditTopics={() => setPage('topics')} onLogout={handleLogout} apiStatus={apiStatus} />}
         </main>
       </div>
     </div>

@@ -34,4 +34,4 @@ const phraseRegex = phrases => {
     return pattern ? new RegExp(pattern, 'i') : null;
 };
 
-module.exports = { phrasePattern, phraseRegex, singularize };
+module.exports = { escapeRegex, phrasePattern, phraseRegex, singularize };

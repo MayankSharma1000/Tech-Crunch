@@ -103,6 +103,12 @@ export const api = {
     };
   },
 
+  async search({ query, type, page = 1, signal }) {
+    const params = new URLSearchParams({ q: query, page: String(page), limit: '10' });
+    if (type) params.set('type', type);
+    return request(`/items/search?${params}`, { signal });
+  },
+
   async getSavedItems() {
     return request('/feedback/saved');
   },
