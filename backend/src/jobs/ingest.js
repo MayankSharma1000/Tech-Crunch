@@ -21,6 +21,15 @@ const main = async () => {
         return 0;
     }
 
+    // The articles are saved, but a dead AI model should not go unnoticed.
+    const { summarized = 0, failed = 0 } = result.summaryResult || {};
+    if (failed > 0 && summarized === 0) {
+        console.log(
+            `::warning::All ${failed} AI summaries failed. ` +
+            'Check OPENROUTER_MODEL and the errors above.'
+        );
+    }
+
     return result.status === 'failed' ? 1 : 0;
 };
 

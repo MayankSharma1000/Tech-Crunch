@@ -1,6 +1,15 @@
 const MODEL = process.env.OPENROUTER_MODEL;
 const API_KEY = process.env.OPENROUTER_API_KEY;
 
+// Free models can disappear without notice, so OpenRouter tries these next.
+const FALLBACK_MODELS = (
+    process.env.OPENROUTER_FALLBACK_MODELS ||
+    'nvidia/nemotron-3.5-lightning:free,nvidia/nemotron-3.5-super-vl:free'
+).split(',').map(name => name.trim()).filter(Boolean);
+
+// OpenRouter accepts at most three models per request.
+const MODELS = [...new Set([MODEL, ...FALLBACK_MODELS])].slice(0, 3);
+
 // Longer waits are left to the next ingestion run.
 const MAX_RETRY_DELAY_MS = 60000;
 
@@ -34,7 +43,9 @@ const requestAI = async (messages, maxTokens = 300) => {
                         'Content-Type': 'application/json'
                     },
                     body: JSON.stringify({
-                        model: MODEL,
+                        models: MODELS,
+                        // Thinking would use up max_tokens before the answer.
+                        reasoning: { enabled: false },
                         messages,
                         temperature: 0.2,
                         max_tokens: maxTokens
@@ -72,6 +83,9 @@ const requestAI = async (messages, maxTokens = 300) => {
                 console.error('AI provider error:', {
                     status: error.status,
                     message: providerMessage,
+                    detail: String(
+                        providerError.error?.metadata?.raw || ''
+                    ).slice(0, 300),
                     limitSource: error.limitSource,
                     retryAfter: error.retryAfter
                 });

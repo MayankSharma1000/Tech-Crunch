@@ -102,7 +102,7 @@ const assignCluster = async (itemId) => {
                 ]
             },
         { $set: { clusterId: targetClusterId } },
-        { new: true }
+        { returnDocument: 'after' }
     );
 
     if (!updatedItem) {
