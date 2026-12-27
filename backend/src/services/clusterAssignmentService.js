@@ -36,14 +36,13 @@ const assignCluster = async (itemId) => {
 
     const representativeIds = clusters
         .map(cluster => cluster.representativeItem)
-        .filter(Boolean);
+        .filter(id => id && !id.equals(item._id));
 
     const representatives = representativeIds.length
         ? await Item.find({
             _id: { $in: representativeIds },
             type: item.type,
-            clusterId: { $ne: null },
-            _id: { $ne: item._id }
+            clusterId: { $ne: null }
         })
             .select('_id type title summary topicTags clusterId')
             .lean()

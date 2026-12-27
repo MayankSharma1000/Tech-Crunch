@@ -9,11 +9,24 @@ const pythonScript = path.resolve(
 const pythonExecutable = process.env.PYTHON_EXECUTABLE ||
     path.resolve(__dirname, '../../python/.venv/bin/python');
 
+const TIMEOUT_MS = Number(process.env.PYTHON_TIMEOUT_MS) || 30000;
+
+// Marks failures of the Python runtime itself, where retrying is pointless.
+const unavailable = message =>
+    Object.assign(new Error(message), { code: 'PYTHON_UNAVAILABLE' });
+
 const clusterMatches = (candidate, existingItems, threshold) => {
     return new Promise((resolve, reject) => {
         const child = spawn(pythonExecutable, [pythonScript], {
             stdio: ['pipe', 'pipe', 'pipe']
         });
+
+        const timer = setTimeout(() => {
+            child.kill('SIGKILL');
+            reject(unavailable(
+                `Python clustering timed out after ${TIMEOUT_MS} ms`
+            ));
+        }, TIMEOUT_MS);
 
         let stdout = '';
         let stderr = '';
@@ -30,10 +43,15 @@ const clusterMatches = (candidate, existingItems, threshold) => {
         });
 
         child.on('error', error => {
-            reject(new Error(`Could not start Python clustering: ${error.message}`));
+            clearTimeout(timer);
+            reject(unavailable(
+                `Could not start Python clustering: ${error.message}`
+            ));
         });
 
         child.on('close', code => {
+            clearTimeout(timer);
+
             if (code !== 0) {
                 reject(new Error(
                     `Python clustering failed (${code}): ${stderr || stdout}`

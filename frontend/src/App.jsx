@@ -33,13 +33,6 @@ const dateLabel = value => {
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };
 const shortName = profile => profile?.name?.trim()?.split(/\s+/)[0] || 'there';
-const publishedTime = item => {
-  const value = item?.publishedAt || item?.publishedDate || item?.publicationDate || item?.published || item?.date;
-  if (!value) return 0;
-  const timestamp = new Date(value).getTime();
-  return Number.isFinite(timestamp) ? timestamp : 0;
-};
-const newestFirst = items => [...items].sort((a, b) => publishedTime(b) - publishedTime(a));
 
 function IconButton({ label, onClick, children, active = false, className = '' }) {
   return <button type="button" aria-label={label} title={label} onClick={onClick} className={cx('icon-button', active && 'is-active', className)}>{children}</button>;
@@ -202,7 +195,7 @@ function RightRail({ page, profile, papers, stories, savedCount, onEditTopics, s
       <button className="text-link" onClick={onEditTopics}>Edit preferences <ArrowRight size={14} /></button>
     </section> : <section className="rail-card">
       <div className="rail-heading"><div><span className="eyebrow">QUICK GUIDE</span><h3>{{ explore: 'Open discovery', research: 'Research desk', news: 'Industry watch', saved: 'Reading list' }[page] || 'Your workspace'}</h3></div><span className="pulse-orb"><Activity size={16} /></span></div>
-      <p className="rail-description">{{ explore: 'Browse the complete collection without personalisation hiding items.', research: 'Explore academic work, abstracts, authors and original paper links.', news: 'Follow industry developments in publication-date order, newest first.', saved: 'Keep papers and stories you want to revisit in one place.' }[page] || 'Your AI research workspace.'}</p>
+      <p className="rail-description">{{ explore: 'Browse the complete collection without personalisation hiding items.', research: 'Explore academic work, abstracts, authors and original paper links.', news: 'Follow industry developments ranked for your interests.', saved: 'Keep papers and stories you want to revisit in one place.' }[page] || 'Your AI research workspace.'}</p>
       {page === 'saved' && <div className="stat-row"><span className="stat-icon green"><Bookmark size={16} /></span><span className="stat-copy"><strong>{savedCount}</strong><small>Saved items</small></span></div>}
       {page === 'research' && <button className="text-link" onClick={() => setPage('explore')}>Explore all content <ArrowRight size={14} /></button>}
       {page === 'news' && <button className="text-link" onClick={() => setPage('explore')}>Explore research too <ArrowRight size={14} /></button>}
@@ -730,7 +723,8 @@ export default function App() {
         mode
       );
       setPapers(result.papers.length ? result.papers : []);
-      setStories(newestFirst(result.stories.length ? result.stories : []));
+      // The API already orders each feed: by relevance, or by date in Explore.
+      setStories(result.stories);
       setApiStatus('connected');
       setApiMessage('');
     }
@@ -895,7 +889,7 @@ export default function App() {
       ]);
 
       if (['like', 'unlike', 'dismiss', 'undismiss'].includes(nextAction)) {
-        await loadFeed('personalized');
+        await loadFeed(page === 'explore' ? 'explore' : 'personalized');
       }
     } catch (error) {
       notify(`Saved on this device. Server sync failed: ${error.message}`);
@@ -936,7 +930,7 @@ export default function App() {
   };
 
   const filteredPapers = useMemo(() => papers.filter(item => `${item.title || ''} ${item.summary || item.abstract || ''} ${(item.topicTags || item.tags || []).join(' ')}`.toLowerCase().includes(query.toLowerCase())), [papers, query]);
-  const filteredStories = useMemo(() => newestFirst(stories.filter(item => `${item.title || ''} ${item.summary || item.description || ''} ${(item.topicTags || item.tags || []).join(' ')}`.toLowerCase().includes(query.toLowerCase()))), [stories, query]);
+  const filteredStories = useMemo(() => stories.filter(item => `${item.title || ''} ${item.summary || item.description || ''} ${(item.topicTags || item.tags || []).join(' ')}`.toLowerCase().includes(query.toLowerCase())), [stories, query]);
   const visiblePapers = filteredPapers.slice((papersPage - 1) * 10, papersPage * 10);
   const visibleStories = filteredStories.slice((storiesPage - 1) * 10, storiesPage * 10);
 

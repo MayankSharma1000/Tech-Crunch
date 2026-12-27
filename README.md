@@ -45,6 +45,17 @@ Setup and Execution
 7. Sign in and inspect the research feed, news feed, profile, and feedback features.
 8. Run the available backend checks and evaluation scripts.
 
+Optional backend settings:
+
+* ENABLE_SCHEDULER: true or false. By default the web server runs daily ingestion only outside production.
+* MAX_HOURS_SINCE_INGESTION: age at which the health check reports ingestion as overdue (default 36).
+* INGEST_TIMEOUT_MINUTES: hard limit for one ingestion job (default 110).
+* TRUST_PROXY_HOPS: number of proxies in front of the API (default 1 in production, otherwise 0).
+* PYTHON_TIMEOUT_MS: limit for one clustering call (default 30000).
+* SUMMARY_BATCH_SIZE: summaries generated per ingestion run (default 20).
+
+Run the automated tests with npm test --prefix backend. They start a temporary local MongoDB (mongod must be installed, otherwise the database tests are skipped) and never use the database in backend/.env.
+
 Never commit environment files containing secrets.
 
 Production Build
@@ -56,6 +67,20 @@ npm run build --prefix frontend
 Validate the Docker Compose configuration with:
 
 docker compose config -q
+
+Production Operation
+
+Web server (Render): set NODE_ENV=production, MONGODB_URI, JWT_SECRET (32+ characters), FRONTEND_URL, OPENROUTER_API_KEY and OPENROUTER_MODEL. Use /api/health/live as the health check path.
+
+Ingestion: .github/workflows/ingest.yml runs npm run ingest every day at 02:17 UTC, and on demand from the Actions tab. It needs the repository secrets MONGODB_URI, OPENROUTER_API_KEY and OPENROUTER_MODEL, and the database must accept connections from GitHub's runners. Scheduled workflows only run from the default branch, and GitHub pauses them after 60 days without repository activity.
+
+Every run is recorded in the ingestionruns collection for 90 days. Only one run can be active at a time; a run that stops reporting for 10 minutes is marked abandoned.
+
+Health endpoints:
+
+* /api/health/live: the process is running.
+* /api/health: 503 when the database is unreachable; otherwise 200 with status ok or degraded and a list of problems.
+* /api/health?strict=1: also returns 503 when degraded. Use this for uptime monitoring.
 
 Data Sources
 

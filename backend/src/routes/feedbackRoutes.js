@@ -3,22 +3,27 @@ const mongoose = require('mongoose');
 const UserProfile = require('../models/UserProfile');
 const Item = require('../models/Item');
 const { requireAuth } = require('../middleware/authMiddleware');
+const { getSpecificTags } = require('../services/rankingService');
+const { FEED_PROJECTION, toPublicItem } = require('../services/feedService');
 
 const router = express.Router();
 
 const VALID_ACTIONS = ['like', 'unlike', 'save', 'unsave', 'dismiss', 'undismiss'];
 
-const GENERIC_TAGS = new Set([
-    'ai',
-    'industry-news',
-    'technology',
-    'news'
-]);
+// Learned topics are always derived from the items that are currently liked,
+// so removing or reversing a like also removes what was learned from it.
+const learnTopics = async likedItemIds => {
+    const likedItems = await Item.find({ _id: { $in: likedItemIds } })
+        .select('topicTags')
+        .lean();
+
+    return [...new Set(likedItems.flatMap(getSpecificTags))];
+};
 
 // POST /api/feedback. Identity comes from the authenticated session, never the request body.
 router.post('/', requireAuth, async (req, res) => {
     try {
-        const { itemId, action } = req.body;
+        const { itemId, action } = req.body || {};
         const userId = req.auth.profileId;
 
         // 1. Validate request
@@ -65,42 +70,12 @@ router.post('/', requireAuth, async (req, res) => {
             profile.dismissedItems = profile.dismissedItems.filter(
                 id => id.toString() !== itemIdString
             );
-
-            // Learn the user's interests from specific tags on liked items.
-            const specificTags = (item.topicTags || [])
-                .map(tag => tag.trim().toLowerCase())
-                .filter(tag => tag && !GENERIC_TAGS.has(tag));
-
-            const existingTopics = new Set(
-                (profile.likedTopics || []).map(topic => topic.toLowerCase())
-            );
-
-            for (const tag of specificTags) {
-                if (!existingTopics.has(tag)) {
-                    profile.likedTopics.push(tag);
-                    existingTopics.add(tag);
-                }
-            }
         }
 
         if (action === 'unlike') {
             profile.likedItems = profile.likedItems.filter(
                 id => id.toString() !== itemIdString
             );
-
-            // Rebuild learned topics from the items that remain liked, so
-            // removing a like also removes topics learned only from that item.
-            const remainingLikedItems = await Item.find({
-                _id: { $in: profile.likedItems }
-            }).select('topicTags').lean();
-            const learnedTopics = new Set();
-            for (const likedItem of remainingLikedItems) {
-                for (const tag of likedItem.topicTags || []) {
-                    const normalized = tag.trim().toLowerCase();
-                    if (normalized && !GENERIC_TAGS.has(normalized)) learnedTopics.add(normalized);
-                }
-            }
-            profile.likedTopics = [...learnedTopics];
         }
 
         if (action === 'save') {
@@ -130,6 +105,10 @@ router.post('/', requireAuth, async (req, res) => {
             profile.dismissedItems = profile.dismissedItems.filter(
                 id => id.toString() !== itemIdString
             );
+        }
+
+        if (['like', 'unlike', 'dismiss'].includes(action)) {
+            profile.likedTopics = await learnTopics(profile.likedItems);
         }
 
         await profile.save();
@@ -163,33 +142,7 @@ router.post('/', requireAuth, async (req, res) => {
 // Return the authenticated user's saved items from MongoDB.
 router.get('/saved', requireAuth, async (req, res) => {
     try {
-        const profile = await UserProfile.findOne({
-            userId: req.auth.profileId
-        }).select('savedItems').lean();
-
-        if (!profile) {
-            return res.status(404).json({ error: 'User profile not found.' });
-        }
-
-        const items = profile.savedItems?.length
-            ? await Item.find({ _id: { $in: profile.savedItems } })
-                .select('-embedding -rawText')
-                .lean()
-            : [];
-
-        const savedOrder = new Map(
-            (profile.savedItems || []).map((id, index) => [String(id), index])
-        );
-
-        items.sort((a, b) =>
-            (savedOrder.get(String(a._id)) ?? 0) -
-            (savedOrder.get(String(b._id)) ?? 0)
-        );
-
-        return res.json({
-            count: items.length,
-            items
-        });
+        return await getFeedbackItems(req.auth.profileId, 'savedItems', res);
     } catch (error) {
         console.error('Failed to retrieve saved items:', error.message);
         return res.status(500).json({ error: 'Failed to retrieve saved items.' });
@@ -208,7 +161,7 @@ async function getFeedbackItems(userId, field, res) {
     const ids = profile[field] || [];
     const items = ids.length
         ? await Item.find({ _id: { $in: ids } })
-            .select('-embedding -rawText')
+            .select(FEED_PROJECTION)
             .lean()
         : [];
 
@@ -217,7 +170,7 @@ async function getFeedbackItems(userId, field, res) {
         (order.get(String(a._id)) ?? 0) - (order.get(String(b._id)) ?? 0)
     );
 
-    return res.json({ count: items.length, items });
+    return res.json({ count: items.length, items: items.map(toPublicItem) });
 }
 
 // GET /api/feedback/liked

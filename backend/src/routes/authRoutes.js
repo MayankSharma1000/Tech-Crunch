@@ -2,18 +2,31 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { randomUUID } = require('crypto');
-const { rateLimit } = require('express-rate-limit');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const User = require('../models/User');
 const UserProfile = require('../models/UserProfile');
 const { requireAuth, setSessionCookie, clearSessionCookie } = require('../middleware/authMiddleware');
 
 const router = express.Router();
-const authLimiter = rateLimit({
+const limiterDefaults = {
   windowMs: 15 * 60 * 1000,
   limit: 10,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   message: { error: 'Too many sign-in attempts. Please try again in 15 minutes.' }
+};
+
+const registerLimiter = rateLimit(limiterDefaults);
+
+// Count failed sign-ins per account and address, so one person's mistakes
+// never lock out other people who share a proxy or network.
+const loginLimiter = rateLimit({
+  ...limiterDefaults,
+  skipSuccessfulRequests: true,
+  keyGenerator: req => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    return `${ipKeyGenerator(req.ip)}|${email.slice(0, 254)}`;
+  }
 });
 
 function issueSession(user, res) {
@@ -40,7 +53,7 @@ function publicUser(user, profile) {
   };
 }
 
-router.post('/register', authLimiter, async (req, res) => {
+router.post('/register', registerLimiter, async (req, res) => {
   let createdProfile;
   try {
     const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
@@ -75,7 +88,7 @@ router.post('/register', authLimiter, async (req, res) => {
   }
 });
 
-router.post('/login', authLimiter, async (req, res) => {
+router.post('/login', loginLimiter, async (req, res) => {
   try {
     const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body.password === 'string' ? req.body.password : '';

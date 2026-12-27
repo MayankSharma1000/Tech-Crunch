@@ -8,6 +8,11 @@ const ingestNews = require('./newsIngestion');
 const {
     summarizePendingItems
 } = require('../services/summaryService');
+const {
+    startRun,
+    finishRun,
+    getRunStatus
+} = require('../services/ingestionRunService');
 
 const ARXIV_CATEGORIES = [
     'cs.AI',
@@ -54,7 +59,7 @@ const withRetries = async (
     throw lastError;
 };
 
-const runIngestion = async () => {
+const runIngestion = async ({ trigger = 'manual' } = {}) => {
     if (runIngestion.isRunning) {
         console.log(
             `[${new Date().toISOString()}] Skipping ingestion: another run is active.`
@@ -67,6 +72,7 @@ const runIngestion = async () => {
 
     const startedAt = Date.now();
     let ownsConnection = false;
+    let run = null;
 
     const stats = {
         startedAt: new Date(startedAt).toISOString(),
@@ -91,6 +97,13 @@ const runIngestion = async () => {
         }
 
         console.log('MongoDB is ready.');
+
+        run = await startRun(trigger);
+
+        if (!run) {
+            console.log('Skipping ingestion: another process is running it.');
+            return { skipped: true };
+        }
 
         // 2. Ingest papers from each arXiv category.
         for (const category of ARXIV_CATEGORIES) {
@@ -149,7 +162,9 @@ const runIngestion = async () => {
         try {
             console.log('\nStarting pending news summaries...');
 
-            stats.summaryResult = await summarizePendingItems(10);
+            stats.summaryResult = await summarizePendingItems(
+                Number(process.env.SUMMARY_BATCH_SIZE) || 20
+            );
 
             console.log(
                 'Summary generation result:',
@@ -170,6 +185,14 @@ const runIngestion = async () => {
         );
 
         stats.completedAt = new Date().toISOString();
+        stats.status = getRunStatus(stats);
+
+        await finishRun(
+            run,
+            stats.status,
+            stats,
+            stats.status === 'failed' ? 'No papers or news could be collected.' : ''
+        );
 
         console.log('\n========================================');
         console.log('TECHCRUNCH INGESTION FINISHED');
@@ -184,6 +207,14 @@ const runIngestion = async () => {
             'Fatal ingestion error:',
             error
         );
+
+        if (run) {
+            await finishRun(run, 'failed', stats, error.message)
+                .catch(recordError => console.error(
+                    'Could not record the failed run:',
+                    recordError.message
+                ));
+        }
 
         throw error;
     } finally {

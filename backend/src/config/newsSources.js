@@ -1,11 +1,13 @@
 const newsSources = [
     {
         name: 'OpenAI News',
-        url: 'https://openai.com/news/rss.xml'
+        url: 'https://openai.com/news/rss.xml',
+        aiOnly: true
     },
     {
         name: 'Google DeepMind',
-        url: 'https://deepmind.google/blog/rss.xml'
+        url: 'https://deepmind.google/blog/rss.xml',
+        aiOnly: true
     },
     {
         name: 'Microsoft Research',
