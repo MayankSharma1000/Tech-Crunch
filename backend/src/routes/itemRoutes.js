@@ -8,6 +8,7 @@ const {
     toPublicItem
 } = require('../services/feedService');
 const { searchItems } = require('../services/searchService');
+const { addStorySources } = require('../services/storyService');
 const { optionalAuth } = require('../middleware/authMiddleware');
 
 const router = express.Router();
@@ -38,7 +39,11 @@ router.get('/search', async (req, res) => {
     const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 10));
 
     try {
-        return res.json(await searchItems({ q, type, page, limit }));
+        const result = await searchItems({ q, type, page, limit });
+        return res.json({
+            ...result,
+            items: await addStorySources(result.items)
+        });
     } catch (error) {
         console.error('Search failed:', error.message);
         return res.status(500).json({ error: 'Search is not available right now.' });
@@ -208,7 +213,7 @@ router.get('/', optionalAuth, async (req, res) => {
                 interests: profile.interests || [],
                 likedTopics: profile.likedTopics || []
             },
-            items: pageItems.map(toPublicItem)
+            items: await addStorySources(pageItems.map(toPublicItem))
         });
     } catch (error) {
         console.error('Failed to fetch items:', error.message);

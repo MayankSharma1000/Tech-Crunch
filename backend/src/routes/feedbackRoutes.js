@@ -5,10 +5,20 @@ const Item = require('../models/Item');
 const { requireAuth } = require('../middleware/authMiddleware');
 const { getSpecificTags } = require('../services/rankingService');
 const { FEED_PROJECTION, toPublicItem } = require('../services/feedService');
+const { addStorySources } = require('../services/storyService');
 
 const router = express.Router();
 
-const VALID_ACTIONS = ['like', 'unlike', 'save', 'unsave', 'dismiss', 'undismiss'];
+// Atomic changes, so quick clicks or two devices cannot overwrite each other.
+// Liking and dismissing the same item would contradict, so one undoes the other.
+const CHANGES = {
+    like: id => ({ $addToSet: { likedItems: id }, $pull: { dismissedItems: id } }),
+    unlike: id => ({ $pull: { likedItems: id } }),
+    save: id => ({ $addToSet: { savedItems: id } }),
+    unsave: id => ({ $pull: { savedItems: id } }),
+    dismiss: id => ({ $addToSet: { dismissedItems: id }, $pull: { likedItems: id } }),
+    undismiss: id => ({ $pull: { dismissedItems: id } })
+};
 
 // Learned topics are always derived from the items that are currently liked,
 // so removing or reversing a like also removes what was learned from it.
@@ -37,21 +47,14 @@ router.post('/', requireAuth, async (req, res) => {
             });
         }
 
-        if (!VALID_ACTIONS.includes(action)) {
+        if (!Object.hasOwn(CHANGES, action)) {
             return res.status(400).json({
                 error: 'Invalid action. Use like, unlike, save, unsave, dismiss, or undismiss.'
             });
         }
 
-        // 2. Find profile and item
-        const profile = await UserProfile.findOne({ userId });
-        if (!profile) {
-            return res.status(404).json({
-                error: 'User profile not found.'
-            });
-        }
-
-        const item = await Item.findById(itemId).select('title topicTags');
+        // 2. Find the item
+        const item = await Item.findById(itemId).select('title');
         if (!item) {
             return res.status(404).json({
                 error: 'Item not found.'
@@ -61,57 +64,25 @@ router.post('/', requireAuth, async (req, res) => {
         const itemIdString = item._id.toString();
 
         // 3. Apply feedback
-        if (action === 'like') {
-            if (!profile.likedItems.some(id => id.toString() === itemIdString)) {
-                profile.likedItems.push(item._id);
-            }
-
-            // A liked item should no longer be dismissed.
-            profile.dismissedItems = profile.dismissedItems.filter(
-                id => id.toString() !== itemIdString
-            );
-        }
-
-        if (action === 'unlike') {
-            profile.likedItems = profile.likedItems.filter(
-                id => id.toString() !== itemIdString
-            );
-        }
-
-        if (action === 'save') {
-            if (!profile.savedItems.some(id => id.toString() === itemIdString)) {
-                profile.savedItems.push(item._id);
-            }
-        }
-
-        if (action === 'unsave') {
-            profile.savedItems = profile.savedItems.filter(
-                id => id.toString() !== itemIdString
-            );
-        }
-
-        if (action === 'dismiss') {
-            if (!profile.dismissedItems.some(id => id.toString() === itemIdString)) {
-                profile.dismissedItems.push(item._id);
-            }
-
-            // Avoid keeping contradictory feedback for the same item.
-            profile.likedItems = profile.likedItems.filter(
-                id => id.toString() !== itemIdString
-            );
-        }
-
-        if (action === 'undismiss') {
-            profile.dismissedItems = profile.dismissedItems.filter(
-                id => id.toString() !== itemIdString
-            );
+        let profile = await UserProfile.findOneAndUpdate(
+            { userId },
+            CHANGES[action](item._id),
+            { returnDocument: 'after' }
+        );
+        if (!profile) {
+            return res.status(404).json({
+                error: 'User profile not found.'
+            });
         }
 
         if (['like', 'unlike', 'dismiss'].includes(action)) {
-            profile.likedTopics = await learnTopics(profile.likedItems);
+            const likedTopics = await learnTopics(profile.likedItems);
+            profile = await UserProfile.findOneAndUpdate(
+                { userId },
+                { $set: { likedTopics } },
+                { returnDocument: 'after' }
+            );
         }
-
-        await profile.save();
 
         return res.status(200).json({
             message: 'Feedback recorded successfully.',
@@ -170,7 +141,10 @@ async function getFeedbackItems(userId, field, res) {
         (order.get(String(a._id)) ?? 0) - (order.get(String(b._id)) ?? 0)
     );
 
-    return res.json({ count: items.length, items: items.map(toPublicItem) });
+    return res.json({
+        count: items.length,
+        items: await addStorySources(items.map(toPublicItem))
+    });
 }
 
 // GET /api/feedback/liked

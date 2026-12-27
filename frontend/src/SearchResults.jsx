@@ -32,10 +32,7 @@ export default function SearchResults({ query, onClear, renderItem }) {
         setError('');
       } catch (failure) {
         if (controller.signal.aborted) return;
-        // fetch() throws a TypeError when the server cannot be reached.
-        setError(failure instanceof TypeError
-          ? 'The server could not be reached. Check your connection and try again.'
-          : failure.message);
+        setError(failure.message);
       }
       if (!controller.signal.aborted) setLoading(false);
     }, DEBOUNCE_MS);
