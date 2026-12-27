@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from './api';
+import Briefing from './Briefing';
+import { greeting, pickBriefing } from './briefingContent';
 import SearchResults from './SearchResults';
 import StoryPage from './StoryPage';
 import { topics as availableTopics } from './topics';
@@ -1018,6 +1020,7 @@ export default function App() {
   const papers = visible(feed?.papers);
   const stories = visible(feed?.stories);
   const covered = feed?.covered || [];
+  const briefing = page === 'feed' ? pickBriefing(stories, papers) : [];
   const retry = () => { loadLibrary(); if (showsFeed) loadFeed(feedMode); };
 
   // Shown in place of a list that has never loaded.
@@ -1107,13 +1110,12 @@ export default function App() {
 
 {page === 'feed' && <div className="pulse-dashboard">
 
-  <section className="pulse-dashboard-hero">
-    <div className="pulse-dashboard-welcome">
-      <span className="eyebrow"><span className="live-dot" /> YOUR PERSONAL BRIEFING</span>
-      <h1>Good day, {shortName(profile)}<span className="pulse-wave"> ✦</span></h1>
-      <p>Your AI research briefing is ready. Discover the ideas worth your attention.</p>
-    </div>
+  {feed && briefing.length > 0
+    ? <Briefing items={briefing} name={profile?.name === 'AI Explorer' ? '' : shortName(profile)} hidden={Boolean(storyId)} savedIds={savedIds} onSave={handleSave} onOpen={openItem} onOpenStory={openStory} />
+    : <div className="pulse-dashboard-welcome"><h1>{greeting()}, {shortName(profile)}</h1></div>}
+  {feedFallback}
 
+  <section className="pulse-dashboard-hero">
     <div className="pulse-interest-card">
       <div className="pulse-dashboard-section-title">
         <span className="pulse-section-icon"><Sparkles size={17} /></span>
@@ -1152,29 +1154,7 @@ export default function App() {
     </div>
   </section>
 
-  {feedFallback || <>
-  <section className="pulse-dashboard-panel pulse-recommended-panel">
-    <div className="pulse-dashboard-section-title">
-      <span className="pulse-section-icon"><Sparkles size={18} /></span>
-      <div>
-        <h2>Recommended for you</h2>
-        <p>A handpicked starting point from your current feed.</p>
-      </div>
-      <button className="quiet-button" onClick={() => setPage('explore')}>View all <ArrowRight size={14} /></button>
-    </div>
-
-    <div className="pulse-recommended-grid">
-      {papers.slice(0, 3).map(renderCard)}
-      {stories.slice(0, 2).map(renderCard)}
-    </div>
-
-    {!papers.length && !stories.length && (
-      <EmptyState title="Your feed is warming up"
-        description="New research and AI stories will appear here when available."
-        action="Explore all" onAction={() => setPage('explore')} />
-    )}
-  </section>
-
+  {feed && <>
   <section className="pulse-dashboard-panel">
     <div className="pulse-dashboard-section-title">
       <span className="pulse-section-icon"><Layers3 size={18} /></span>
@@ -1185,7 +1165,7 @@ export default function App() {
       <button className="quiet-button" onClick={() => setPage('research')}>All papers <ArrowRight size={14} /></button>
     </div>
     <div className="pulse-recommended-grid">
-      {papers.slice(0, 5).map(renderCard)}
+      {papers.filter(item => !briefing.includes(item)).slice(0, 5).map(renderCard)}
     </div>
     {!papers.length && (
       <EmptyState title="No papers available yet"
@@ -1204,7 +1184,7 @@ export default function App() {
       <button className="quiet-button" onClick={() => setPage('news')}>All stories <ArrowRight size={14} /></button>
     </div>
     <div className="pulse-recommended-grid">
-      {stories.slice(0, 5).map(renderCard)}
+      {stories.filter(item => !briefing.includes(item)).slice(0, 5).map(renderCard)}
     </div>
     {!stories.length && (
       <EmptyState title="No stories available yet"
