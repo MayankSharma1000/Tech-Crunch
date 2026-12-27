@@ -49,6 +49,10 @@ Optional backend settings:
 
 * ENABLE_SCHEDULER: true or false. By default the web server runs daily ingestion only outside production.
 * MAX_HOURS_SINCE_INGESTION: age at which the health check reports ingestion as overdue (default 36).
+* ARXIV_MAX_PER_CATEGORY: newest papers kept per arXiv category and run (default 50).
+* MAX_TOPIC_CALLS: AI topic-labelling requests per run (default 30). Topics from src/config/topicTaxonomy.js never use the AI service.
+* RETENTION_ENABLED: set to true to permanently delete old items. By default each run only counts them. Items a user liked, saved or dismissed are always kept.
+* PAPER_RETENTION_DAYS and NEWS_RETENTION_DAYS: defaults 60 and 90.
 * INGEST_TIMEOUT_MINUTES: hard limit for one ingestion job (default 110).
 * TRUST_PROXY_HOPS: number of proxies in front of the API (default 1 in production, otherwise 0).
 * PYTHON_TIMEOUT_MS: limit for one clustering call (default 30000).
@@ -84,7 +88,7 @@ Health endpoints:
 
 Data Sources
 
-Research metadata is collected from arXiv. Configured news sources include OpenAI, Google DeepMind, Microsoft Research, NVIDIA, TechCrunch, The Verge, MIT Technology Review, and Ars Technica.
+Research metadata is collected from arXiv. News comes from 23 feeds covering AI, cybersecurity, cloud computing and software engineering; see backend/src/config/newsSources.js.
 
 Source availability and feed formats may change.
 

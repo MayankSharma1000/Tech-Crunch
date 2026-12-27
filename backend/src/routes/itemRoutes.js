@@ -7,6 +7,7 @@ const {
     loadTagAffinity,
     toPublicItem
 } = require('../services/feedService');
+const { searchItems } = require('../services/searchService');
 const { optionalAuth } = require('../middleware/authMiddleware');
 
 const router = express.Router();
@@ -19,6 +20,30 @@ const parseList = value => [value]
     .map(entry => entry.trim())
     .filter(Boolean)
     .slice(0, 30);
+
+// GET /api/items/search?q=&type=&page=&limit=
+// Searches every stored item. Like Explore, it does not need an account.
+router.get('/search', async (req, res) => {
+    const { q, type } = req.query;
+
+    if (typeof q !== 'string' || !q.trim()) {
+        return res.status(400).json({ error: 'Enter something to search for.' });
+    }
+
+    if (type !== undefined && !['paper', 'news'].includes(type)) {
+        return res.status(400).json({ error: 'Invalid type. Use "paper" or "news".' });
+    }
+
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 10));
+
+    try {
+        return res.json(await searchItems({ q, type, page, limit }));
+    } catch (error) {
+        console.error('Search failed:', error.message);
+        return res.status(500).json({ error: 'Search is not available right now.' });
+    }
+});
 
 // GET /api/items
 // Query parameters:

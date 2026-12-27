@@ -1921,3 +1921,12 @@ h1, h2, h3 { font-family: Manrope, sans-serif; letter-spacing: -.65px; color: va
   .explore-type-tabs { width: 100%; }
   .explore-type-tab { flex: 1; gap: 6px; padding: 0 8px; font-size: 12px; }
 }
+
+/* Search */
+.search-clear { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
+.search-clear:hover { color: var(--text-strong); }
+.search-page { max-width: 860px; }
+.search-page h1 { overflow-wrap: anywhere; }
+.search-status { margin: 0 0 16px; color: var(--muted); font-size: 12px; }
+.search-page .cards-stack { transition: opacity .15s ease; }
+.search-page .is-loading { opacity: .5; }

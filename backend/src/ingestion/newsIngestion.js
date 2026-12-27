@@ -9,6 +9,12 @@ const {
     isWithinLastDays
 } = require('../utils/dateUtils');
 const { isAiRelevant } = require('../utils/relevance');
+const { canonicalizeUrl, getTitleKey } = require('../utils/dedupe');
+const { inferTopics } = require('../config/topicTaxonomy');
+const {
+    findStoredArticle,
+    backfillDuplicateKeys
+} = require('../services/duplicateService');
 const { countWords, resolveArticleText } = require('../utils/articleUpdate');
 const { Readability } = require('@mozilla/readability');
 const { JSDOM } = require('jsdom');
@@ -272,8 +278,16 @@ const normalizeArticle = (article, source) => {
     const url = getArticleLink(article).trim();
 
     const rawText = getBestArticleText(article);
-    // Feeds published by AI labs are relevant by definition.
-    if (!title || !url || !(source.aiOnly || isAiRelevant(title, rawText))) {
+    if (!title || !url) {
+        return null;
+    }
+
+    const aboutAi = Boolean(source.aiOnly) || isAiRelevant(title, rawText);
+    const topics = inferTopics(title, rawText);
+    const isRelevant =
+        aboutAi || source.topic || (source.anyTopic && topics.length > 0);
+
+    if (!isRelevant) {
         return null;
     }
 
@@ -294,7 +308,14 @@ const normalizeArticle = (article, source) => {
         rawText,
         summary: '',
         authors: [],
-        topicTags: ['AI', 'industry-news']
+        canonicalUrl: canonicalizeUrl(url),
+        titleKey: getTitleKey(title),
+        topicTags: [...new Set([
+            ...(aboutAi ? ['AI'] : []),
+            'industry-news',
+            ...(source.topic ? [source.topic] : []),
+            ...topics
+        ])]
     };
 };
 
@@ -330,17 +351,33 @@ const withRetries = async (
     throw lastError;
 };
 
+const MAX_ITEMS_PER_SOURCE = 25;
+
+// Newest articles of one feed, capped so no source can flood the site.
+const selectArticles = (entries, source) => entries
+    .map(entry => normalizeArticle(entry, source))
+    .filter(Boolean)
+    .sort((a, b) => b.publishedAt - a.publishedAt)
+    .slice(0, MAX_ITEMS_PER_SOURCE);
+
 const ingestNews = async () => {
     const stats = {
         sources: 0,
         fetched: 0,
         eligible: 0,
         upserted: 0,
+        inserted: 0,
+        duplicates: 0,
+        topicCalls: 0,
         clustered: 0,
         failed: 0
     };
 
     let clusteringUnavailable = false;
+    // Topics from the taxonomy are always available; AI topics are extra.
+    let topicCallsLeft = Number(process.env.MAX_TOPIC_CALLS) || 30;
+
+    await backfillDuplicateKeys();
 
     for (const source of newsSources) {
         stats.sources++;
@@ -380,20 +417,20 @@ const ingestNews = async () => {
 
             stats.fetched += entries.length;
 
-            for (const entry of entries) {
-                let item = normalizeArticle(entry, source);
-
-                if (!item) {
-                    continue;
-                }
-
+            for (const item of selectArticles(entries, source)) {
                 stats.eligible++;
 
                 try {
-                    const existingItem = await Item.findOne({
-                        source: item.source,
-                        externalId: item.externalId
-                    }).select('rawText topicTags summary clusterId');
+                    const { existing: existingItem, duplicate } =
+                        await findStoredArticle(item);
+
+                    if (duplicate) {
+                        stats.duplicates++;
+                        continue;
+                    }
+
+                    // Same article under a changed address: keep its record.
+                    if (existingItem) item.externalId = existingItem.externalId;
 
                     // Fetch the page only when neither the feed nor the
                     // database already has usable text.
@@ -412,15 +449,24 @@ const ingestNews = async () => {
                         resolveArticleText(existingItem, item.rawText);
                     item.rawText = rawText;
 
-                    let topicTags = item.topicTags;
+                    // The full text may reveal topics the feed teaser did not.
+                    let topicTags = [...new Set([
+                        ...item.topicTags,
+                        ...inferTopics(item.title, item.rawText),
+                        ...(existingItem?.topicTags || [])
+                    ])];
 
-                    const needsTopicExtraction =
-                        !existingItem ||
-                        materiallyChanged ||
-                        !existingItem.topicTags ||
-                        existingItem.topicTags.length <= 2;
+                    // Older items lack the flag; more than two tags means the
+                    // AI already labelled them.
+                    const alreadyExtracted = existingItem?.topicsExtracted ??
+                        (existingItem?.topicTags?.length > 2);
+                    let topicsExtracted = Boolean(alreadyExtracted) &&
+                        !materiallyChanged;
 
-                    if (needsTopicExtraction) {
+                    if (!topicsExtracted && topicCallsLeft > 0) {
+                        topicCallsLeft--;
+                        stats.topicCalls++;
+
                         try {
                             const extractedTopics = await extractTopics(
                                 `${item.title}\n${item.rawText || ''}`
@@ -433,6 +479,8 @@ const ingestNews = async () => {
                                 ])
                             ];
 
+                            topicsExtracted = true;
+
                             console.log(
                                 `Topics extracted for "${item.title}":`,
                                 extractedTopics
@@ -443,17 +491,14 @@ const ingestNews = async () => {
                                 error.message
                             );
 
-                            topicTags = existingItem?.topicTags?.length
-                                ? existingItem.topicTags
-                                : topicTags;
+                            if (error.isQuotaExhausted) topicCallsLeft = 0;
                         }
-                    } else {
-                        topicTags = existingItem.topicTags;
                     }
 
                     const updateFields = {
                         ...item,
-                        topicTags
+                        topicTags,
+                        topicsExtracted
                     };
 
                     // Keep the generated summary unless the source text grew
@@ -502,6 +547,7 @@ const ingestNews = async () => {
                     }
 
                     stats.upserted++;
+                    if (!existingItem) stats.inserted++;
 
                     // Assign a cluster only when the item is not already assigned.
                     // The next run picks up anything skipped here.
@@ -547,5 +593,6 @@ const ingestNews = async () => {
 
 module.exports = ingestNews;
 module.exports.normalizeArticle = normalizeArticle;
+module.exports.selectArticles = selectArticles;
 module.exports.getEntries = getEntries;
 module.exports.parser = parser;

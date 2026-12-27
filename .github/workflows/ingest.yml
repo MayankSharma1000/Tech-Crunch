@@ -45,5 +45,7 @@ jobs:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           OPENROUTER_MODEL: ${{ secrets.OPENROUTER_MODEL }}
+          # Repository variable. Set to true to permanently delete old items.
+          RETENTION_ENABLED: ${{ vars.RETENTION_ENABLED }}
           PYTHON_EXECUTABLE: python
           INGEST_TRIGGER: github-actions

@@ -2,7 +2,10 @@ const { XMLParser } = require('fast-xml-parser');
 const Item = require('../models/Item');
 
 const ARXIV_API_URL = 'https://export.arxiv.org/api/query';
-const MAX_RESULTS = 50;
+// Newest papers kept per category and run, so papers do not bury the news.
+const MAX_PER_CATEGORY = Number(process.env.ARXIV_MAX_PER_CATEGORY) || 50;
+const MAX_RESULTS = Math.min(50, MAX_PER_CATEGORY);
+const LOOKBACK_DAYS = 7;
 const REQUEST_TIMEOUT_MS = 60000;
 
 const parser = new XMLParser({
@@ -16,17 +19,17 @@ const formatDate = (date) => {
 
 const ingestArxivPapers = async (category) => {
     try {
-        // Calculate the date range: the last 14 days.
+        // Calculate the date range: the last week.
         const endDate = new Date();
         const startDate = new Date();
 
-        startDate.setDate(startDate.getDate() - 14);
+        startDate.setDate(startDate.getDate() - LOOKBACK_DAYS);
 
         const startDateFormatted = formatDate(startDate);
         const endDateFormatted = formatDate(endDate);
 
-        // Fetch results in batches until all matching papers are retrieved.
-        for (let start = 0; ; start += MAX_RESULTS) {
+        // Fetch results in batches, newest first, up to the category limit.
+        for (let start = 0; start < MAX_PER_CATEGORY; start += MAX_RESULTS) {
             const params = {
                 search_query:
                     `cat:${category} AND submittedDate:[${startDateFormatted}0000 TO ${endDateFormatted}2359]`,

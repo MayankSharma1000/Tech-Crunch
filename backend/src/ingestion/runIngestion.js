@@ -8,6 +8,7 @@ const ingestNews = require('./newsIngestion');
 const {
     summarizePendingItems
 } = require('../services/summaryService');
+const { applyRetention } = require('../services/retentionService');
 const {
     startRun,
     finishRun,
@@ -22,7 +23,9 @@ const ARXIV_CATEGORIES = [
     'cs.MA',
     'cs.RO',
     'cs.CY',
-    'stat.ML'
+    'stat.ML',
+    'cs.CR',
+    'cs.SE'
 ];
 
 const sleep = ms =>
@@ -179,7 +182,15 @@ const runIngestion = async ({ trigger = 'manual' } = {}) => {
             );
         }
 
-        // 5. Record final statistics.
+        // 5. Remove (or, by default, only count) items past their retention.
+        try {
+            stats.retention = await applyRetention();
+        } catch (error) {
+            stats.retentionError = error.message;
+            console.error('Retention failed:', error.message);
+        }
+
+        // 6. Record final statistics.
         stats.durationSeconds = Number(
             ((Date.now() - startedAt) / 1000).toFixed(2)
         );
