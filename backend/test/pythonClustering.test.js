@@ -11,10 +11,10 @@ test('a hung Python process is stopped and reported', async () => {
     process.env.PYTHON_EXECUTABLE = fake;
     process.env.PYTHON_TIMEOUT_MS = '300';
 
-    const { clusterMatches } = require('../src/services/pythonClusteringService');
+    const { groupArticles } = require('../src/services/pythonClusteringService');
     const started = Date.now();
     await assert.rejects(
-        clusterMatches({ title: 'a' }, [], 0.4),
+        groupArticles([]),
         { code: 'PYTHON_UNAVAILABLE' }
     );
     assert.ok(Date.now() - started < 5000);

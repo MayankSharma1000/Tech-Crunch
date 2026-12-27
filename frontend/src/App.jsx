@@ -7,7 +7,6 @@ import {
   BookOpen,
   Check, ChevronDown,
   CircleHelp,
-  Clock3,
   Compass, ExternalLink, FileText,
   Flame,
   Home, Layers3, Menu, Moon, MoreHorizontal, Newspaper,
@@ -20,7 +19,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import SearchResults from './SearchResults';
-import { topics as availableTopics, demoPapers, demoStories } from './demoData';
+import { topics as availableTopics } from './topics';
 
 const cx = (...classes) => classes.filter(Boolean).join(' ');
 const idOf = item => String(item.id || item._id || item.externalId || item.url || item.title);
@@ -91,6 +90,16 @@ function Sidebar({ page, setPage, collapsed, setCollapsed, profile }) {
   </aside>;
 }
 
+// Phones get the main pages within thumb reach instead of behind the menu.
+function MobileNav({ page, setPage }) {
+  return <nav className="bottom-nav" aria-label="Main pages">
+    {[
+      ['feed', 'For you', Home], ['explore', 'Explore', Compass], ['saved', 'Saved', Bookmark],
+      ['liked', 'Liked', ThumbsUp], ['profile', 'Profile', Settings2]
+    ].map(([id, label, Icon]) => <button key={id} type="button" aria-current={page === id ? 'page' : undefined} className={cx('bottom-nav-item', page === id && 'is-active')} onClick={() => { setPage(id); window.scrollTo({ top: 0 }); }}><Icon size={20} strokeWidth={1.9} /><span>{label}</span></button>)}
+  </nav>;
+}
+
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
 function Header({ query, setQuery, searchRef, theme, setTheme, onMobileMenu, onProfile }) {
@@ -128,28 +137,29 @@ function ResearchCard({ item, onFeedback, feedbackAction, saved, onSave, onOpen 
   const tags = item.topicTags || item.topics || item.tags || [];
   const summary = item.summary || item.abstract || 'Open the original source to explore the research and its findings.';
   return <motion.article layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} whileHover={{ y: -2 }} transition={{ duration: 0.22 }} className="content-card research-card">
-    <div className="card-topline"><span className="type-label"><span className="type-dot paper-dot" />Research paper</span><button className="more-button" aria-label="More paper actions" onClick={() => setExpanded(!expanded)}><MoreHorizontal size={19} /></button></div>
+    <div className="card-topline"><span className="type-label"><span className="type-dot paper-dot" />Research paper</span><button className="more-button" aria-label={expanded ? 'Show less' : 'Show the full summary'} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}><MoreHorizontal size={19} /></button></div>
     <button className="card-title-button" onClick={() => onOpen(item)}><h3>{item.title || 'Untitled research paper'}</h3><ExternalLink size={15} /></button>
     <div className="meta-line"><span>{authors}</span><span className="meta-separator">·</span><span>{item.source || 'arXiv'}</span><span className="meta-separator">·</span><span>{dateLabel(item.publishedAt || item.publishedDate || item.createdAt)}</span></div>
     <TopicPills items={tags} />
     <p className={cx('summary-text', !expanded && 'summary-clamp')}>{summary}</p>
     {item.relevanceReason && <div className="relevance-note"><span className="relevance-icon"><Sparkles size={15} /></span><div><strong>Why this may interest you</strong><p>{item.relevanceReason}</p></div></div>}
-    {expanded && <div className="expanded-details"><span><Clock3 size={14} /> {item.readingMinutes || 8} min read</span>{item.doi && <span>DOI: {item.doi}</span>}{item.clusterId && <span>Story group: {item.clusterId}</span>}</div>}
     <div className="card-actions">
       <button className="button-primary button-sm" onClick={() => onOpen(item)}>Read paper <ArrowUpRight size={15} /></button>
       <button className={cx('button-secondary button-sm', saved && 'button-selected')} onClick={() => onSave(item)}>{saved ? <BookmarkCheck size={15} /> : <Bookmark size={15} />}{saved ? 'Saved' : 'Save'}</button>
       <div className="feedback-actions">
-        <IconButton label="Mark useful" active={feedbackAction === 'like'} onClick={() => onFeedback(item, 'like')}><ThumbsUp size={15} /></IconButton>
-        <IconButton label="Not for me" active={feedbackAction === 'dismiss'} onClick={() => onFeedback(item, 'dismiss')}><ThumbsDown size={15} /></IconButton>
+        <IconButton label={feedbackAction === 'like' ? 'Unlike paper' : 'Like paper'} active={feedbackAction === 'like'} onClick={() => onFeedback(item, 'like')}><ThumbsUp size={15} /></IconButton>
+        <IconButton label={feedbackAction === 'dismiss' ? 'Undo not for me' : 'Not for me'} active={feedbackAction === 'dismiss'} onClick={() => onFeedback(item, 'dismiss')}><ThumbsDown size={15} /></IconButton>
       </div>
     </div>
   </motion.article>;
 }
 
-function NewsCard({ item, onOpen, onFeedback, feedbackAction }) {
+function NewsCard({ item, onOpen, onFeedback, feedbackAction, saved, onSave }) {
   const [showSources, setShowSources] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
-  const sources = item.sources || item.sourceList || [];
+  const sources = item.sources || [];
+  const sourceCount = item.sourceCount || 1;
+  const hiddenArticles = (item.articleCount || 0) - sources.length;
   return <motion.article layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} whileHover={{ y: -2 }} transition={{ duration: 0.22 }} className="content-card news-card">
     {item.imageUrl && !imageFailed && (
       <div className="news-visual">
@@ -170,17 +180,19 @@ function NewsCard({ item, onOpen, onFeedback, feedbackAction }) {
     )}
     <div className="card-topline"><span className="type-label"><span className="type-dot news-dot" />AI industry story</span><span className="freshness-label">{dateLabel(item.publishedAt || item.publishedDate)}</span></div>
     <button className="card-title-button" onClick={() => onOpen(item)}><h3>{item.title || 'AI industry update'}</h3><ExternalLink size={15} /></button>
-    <div className="meta-line"><span>{item.source || 'Industry news'}</span><span className="meta-separator">·</span><span>{sources.length || item.clusterCount || item.sourceCount || 1} {(sources.length || item.clusterCount || item.sourceCount || 1) === 1 ? 'source' : 'sources'}</span></div>
+    <div className="meta-line"><span>{item.source || 'Industry news'}</span><span className="meta-separator">·</span>{sourceCount > 1 ? <span className="coverage-badge"><Layers3 size={12} /> {sourceCount} sources</span> : <span>1 source</span>}</div>
     <p className="summary-text summary-clamp">{item.summary || item.description || 'Read the original report for the complete details.'}</p>
     <TopicPills items={item.topicTags || item.tags || []} />
     <AnimatePresence initial={false}>
       {showSources && <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="sources-panel">
-        {sources.length ? sources.map((source, i) => <a key={`${source.name || source.title}-${i}`} href={source.url || item.url || '#'} target="_blank" rel="noreferrer">{source.name || source.title || `Source ${i + 1}`}<ExternalLink size={13} /></a>) : <p>Source details are not available for this story yet.</p>}
+        {sources.map(source => <a key={source.url} href={source.url} target="_blank" rel="noreferrer"><span><strong>{source.name}</strong> {source.title}</span><ExternalLink size={13} /></a>)}
+        {hiddenArticles > 0 && <p>And {hiddenArticles} more {hiddenArticles === 1 ? 'article' : 'articles'}.</p>}
       </motion.div>}
     </AnimatePresence>
     <div className="card-actions">
       <button className="button-primary button-sm" onClick={() => onOpen(item)}>Read story <ArrowUpRight size={15} /></button>
-      <button className="button-secondary button-sm" onClick={() => setShowSources(!showSources)}><Layers3 size={15} />{showSources ? 'Hide sources' : 'View sources'}</button>
+      <button className={cx('button-secondary button-sm', saved && 'button-selected')} onClick={() => onSave(item)}>{saved ? <BookmarkCheck size={15} /> : <Bookmark size={15} />}{saved ? 'Saved' : 'Save'}</button>
+      {sources.length > 1 && <button className="button-secondary button-sm" aria-expanded={showSources} onClick={() => setShowSources(!showSources)}><Layers3 size={15} />{showSources ? 'Hide sources' : 'View sources'}</button>}
       <div className="feedback-actions">
         <IconButton label={feedbackAction === 'like' ? 'Unlike story' : 'Like story'} active={feedbackAction === 'like'} onClick={() => onFeedback?.(item, 'like')}><ThumbsUp size={15} /></IconButton>
         <IconButton label={feedbackAction === 'dismiss' ? 'Undo not for me' : 'Not for me'} active={feedbackAction === 'dismiss'} onClick={() => onFeedback?.(item, 'dismiss')}><ThumbsDown size={15} /></IconButton>
@@ -203,12 +215,12 @@ function RightRail({ page, profile, papers, stories, savedCount, onEditTopics, s
       {page === 'research' && <button className="text-link" onClick={() => setPage('explore')}>Explore all content <ArrowRight size={14} /></button>}
       {page === 'news' && <button className="text-link" onClick={() => setPage('explore')}>Explore research too <ArrowRight size={14} /></button>}
     </section>}
-    <section className="rail-card">
+    {papers.length + stories.length > 0 && <section className="rail-card">
       <div className="rail-heading"><div><span className="eyebrow">AT A GLANCE</span><h3>Today's pulse</h3></div><span className="pulse-orb"><Activity size={16} /></span></div>
       <div className="stat-row"><span className="stat-icon blue"><FileText size={16} /></span><span className="stat-copy"><strong>{papers.length}</strong><small>Research papers</small></span></div>
       <div className="stat-row"><span className="stat-icon violet"><Newspaper size={16} /></span><span className="stat-copy"><strong>{stories.length}</strong><small>AI industry stories</small></span></div>
       <div className="stat-row"><span className="stat-icon green"><Flame size={16} /></span><span className="stat-copy"><strong>{new Set([...papers, ...stories].flatMap(x => x.topicTags || x.tags || [])).size}</strong><small>Topics in your feed</small></span></div>
-    </section>
+    </section>}
     <section className="rail-card trending-rail">
       <div className="rail-heading"><div><span className="eyebrow">EXPLORE</span><h3>Popular topics</h3></div><button className="small-text-link" onClick={() => setPage('topics')}>View all</button></div>
       {['AI Agents', 'Multimodal AI', 'AI Safety', 'Robotics'].map((topic, index) => <button key={topic} className="trending-row" onClick={() => onSearch(topic)}><span className="trend-rank">0{index + 1}</span><span>{topic}</span><ArrowUpRight size={14} /></button>)}
@@ -264,26 +276,25 @@ function TopicsPage({ profile, onUpdate }) {
   </div>;
 }
 
-function ProfilePage({ profile, onEditTopics, onLogout, apiStatus }) {
+function ProfilePage({ profile, onEditTopics, onLogout }) {
   return <div className="page-body narrow-page">
     <div className="eyebrow">YOUR WORKSPACE</div><h1>Your profile</h1><p className="page-lede">A little context helps TechCrunch surface research that matters to you.</p>
     <div className="profile-panel"><div className="profile-hero"><span className="avatar avatar-large">{(profile?.name || 'A').slice(0,1).toUpperCase()}</span><div><h2>{profile?.name || 'AI Explorer'}</h2><p>{profile?.goal || 'Curious learner'} · Research discovery</p></div><button className="button-secondary button-sm" onClick={onEditTopics}>Edit interests</button></div>
       <div className="profile-section"><div><h3>Topics you follow</h3><p>Used to personalize your paper recommendations.</p></div><TopicPills items={profile?.topics || []} /></div>
       <div className="profile-section"><div><h3>Current project</h3><p>{profile?.project || 'No project added yet. You can add one anytime.'}</p></div></div>
-      <div className="profile-section"><div><h3>Connection status</h3><p>Feed API: {apiStatus === 'connected' ? 'Connected' : apiStatus === 'demo' ? 'Preview mode · API not connected' : 'Checking connection'}</p></div><span className={cx('status-pill', apiStatus === 'connected' ? 'status-good' : 'status-demo')}><span />{apiStatus === 'connected' ? 'Live data' : 'Preview'}</span></div>
       <div className="profile-section profile-account-actions"><div><h3>Account</h3><p>Leave this workspace and set up another local profile.</p></div><div className="profile-action-buttons"><button className="button-secondary" onClick={onLogout}>Log out / switch profile</button></div></div>
     </div>
   </div>;
 }
 
 
-function AuthScreen({ onAuthenticate }) {
+function AuthScreen({ onAuthenticate, notice }) {
   const [mode, setMode] = useState('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(notice || '');
   const [showPassword, setShowPassword] = useState(false);
 
   const submit = async event => {
@@ -624,13 +635,21 @@ function EmptyState({ title, description, action, onAction }) {
   return <div className="empty-state"><span className="empty-icon"><BookOpen size={24} /></span><h3>{title}</h3><p>{description}</p>{action && <button className="button-secondary" onClick={onAction}>{action}<ArrowRight size={15} /></button>}</div>;
 }
 
+function ErrorState({ title, message, onRetry }) {
+  return <div className="empty-state" role="alert"><h3>{title}</h3><p>{message}</p><button className="button-secondary" onClick={onRetry}>Try again</button></div>;
+}
+
+const Loading = () => <p className="search-status" role="status">Loading…</p>;
+
 export default function App() {
   const [authUser, setAuthUser] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
+  const [authError, setAuthError] = useState('');
+  const [authNotice, setAuthNotice] = useState('');
   const [theme, setTheme] = useState(() => localStorage.getItem('sasi-theme') || 'light');
   const [page, setCurrentPage] = useState(() => {
     const savedPage = localStorage.getItem('sasi-current-page');
-    const validPages = ['feed', 'explore', 'research', 'news', 'saved', 'topics', 'profile'];
+    const validPages = ['feed', 'explore', 'research', 'news', 'saved', 'liked', 'disliked', 'topics', 'profile'];
 
     if (savedPage === 'research' || savedPage === 'news') {
       return 'explore';
@@ -674,19 +693,22 @@ export default function App() {
     catch { return { name: 'AI Explorer', topics: [], likedTopics: [], goal: 'student', project: '' }; }
   });
   const [showOnboarding, setShowOnboarding] = useState(false);
-  const [papers, setPapers] = useState(demoPapers);
-  const [stories, setStories] = useState(demoStories);
+  // The last loaded result of each feed: { papers, stories }.
+  const [feeds, setFeeds] = useState({});
+  const [feedError, setFeedError] = useState('');
   const [savedIds, setSavedIds] = useState([]);
   const [savedItems, setSavedItems] = useState([]);
   const [likedItems, setLikedItems] = useState([]);
   const [dismissedItems, setDismissedItems] = useState([]);
-  const [feedback, setFeedback] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('sasi-feedback') || '{}'); }
-    catch { return {}; }
-  });
-  const [apiStatus, setApiStatus] = useState('checking');
-  const [apiMessage, setApiMessage] = useState('');
+  // Item id -> 'like' or 'dismiss'. The account is the source of truth.
+  const [feedback, setFeedback] = useState({});
+  const [libraryLoaded, setLibraryLoaded] = useState(false);
+  const [libraryError, setLibraryError] = useState('');
+  // Counters that let a newer request or click overrule an older response.
+  const feedRequest = useRef(0);
+  const libraryVersion = useRef(0);
   const [toast, setToast] = useState('');
+  const toastTimer = useRef();
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -697,8 +719,10 @@ export default function App() {
     localStorage.setItem('sasi-current-page', page);
   }, [page]);
 
-  useEffect(() => {
+  const checkSession = useCallback(() => {
     let cancelled = false;
+    setAuthChecking(true);
+    setAuthError('');
 
     api.getSession()
       .then(session => {
@@ -720,13 +744,10 @@ export default function App() {
           project: server.project || server.projectDescription || ''
         });
         setShowOnboarding(!user.onboardingCompleted);
-        setApiStatus('connected');
       })
-      .catch(() => {
-        if (!cancelled) {
-          setAuthUser(null);
-          setShowOnboarding(false);
-        }
+      .catch(error => {
+        // 401 only means signed out. Anything else is a real problem.
+        if (!cancelled && error.status !== 401) setAuthError(error.message);
       })
       .finally(() => {
         if (!cancelled) setAuthChecking(false);
@@ -737,89 +758,108 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => checkSession(), [checkSession]);
+
+  const resetSession = useCallback((notice = '') => {
+    for (const key of [
+      'sasi-user-id', 'sasi-profile', 'sasi-onboarded', 'sasi-feedback', 'sasi-saved'
+    ]) {
+      localStorage.removeItem(key);
+    }
+
+    // Responses still on their way belong to the previous session.
+    feedRequest.current++;
+    libraryVersion.current++;
+    setAuthNotice(notice);
+    setAuthUser(null);
+    setShowOnboarding(false);
+    setProfile({ name: 'AI Explorer', topics: [], likedTopics: [], goal: 'student', project: '' });
+    setFeedback({});
+    setSavedIds([]);
+    setSavedItems([]);
+    setLikedItems([]);
+    setDismissedItems([]);
+    setLibraryLoaded(false);
+    setLibraryError('');
+    setFeeds({});
+    setFeedError('');
+    setPage('feed');
+    setPapersPage(1);
+    setStoriesPage(1);
+  }, [setPage]);
+
+  const expireSession = useCallback(
+    () => resetSession('Your session has expired. Please sign in again.'),
+    [resetSession]
+  );
 
   useEffect(() => {
     if (authUser) localStorage.setItem('sasi-profile', JSON.stringify(profile));
   }, [profile, authUser]);
-  useEffect(() => { localStorage.setItem('sasi-feedback', JSON.stringify(feedback)); }, [feedback]);
   useEffect(() => { setPapersPage(1); setStoriesPage(1); }, [page]);
 
-  const loadFeed = useCallback(async (mode = 'personalized', profileOverride = null) => {
+  const feedMode = page === 'explore' ? 'explore' : 'personalized';
+  const showsFeed = ['feed', 'explore', 'research', 'news'].includes(page);
+
+  const loadFeed = useCallback(async mode => {
+    const request = ++feedRequest.current;
+    setFeedError('');
+
     try {
-      const activeProfile = profileOverride || profile;
-      const result = await api.getFeed(
-        mode === 'explore' ? undefined : (activeProfile?.id || activeProfile?._id),
-        mode
-      );
-      setPapers(result.papers.length ? result.papers : []);
       // The API already orders each feed: by relevance, or by date in Explore.
-      setStories(result.stories);
-      setApiStatus('connected');
-      setApiMessage('');
+      const result = await api.getFeed(mode);
+      if (request === feedRequest.current) {
+        setFeeds(previous => ({ ...previous, [mode]: result }));
+      }
+    } catch (error) {
+      if (request !== feedRequest.current) return;
+      if (error.status === 401) expireSession();
+      else setFeedError(error.message);
     }
-    catch (error) {
-      setApiStatus('demo');
-      setApiMessage(error.message || 'Could not reach the API');
-    }
-  }, [profile]);
+  }, [expireSession]);
+
+  const signedIn = Boolean(authUser) && !authChecking && !showOnboarding;
 
   useEffect(() => {
-    if (!authUser || authChecking || showOnboarding) return;
-    loadFeed(page === 'explore' ? 'explore' : 'personalized');
-  }, [authUser, authChecking, showOnboarding, loadFeed, page]);
+    if (signedIn && showsFeed) loadFeed(feedMode);
+  }, [signedIn, showsFeed, feedMode, page, loadFeed]);
 
-  const loadSavedItems = useCallback(async () => {
-    if (!authUser || authChecking) return;
+  // Saved, liked and disliked items always come from the account, so they are
+  // the same on every device.
+  const loadLibrary = useCallback(async () => {
+    const version = ++libraryVersion.current;
+    setLibraryError('');
 
     try {
-      const result = await api.getSavedItems();
-    setSavedItems(result.items || []);
-      const ids = (result.items || []).map(item => idOf(item));
-      setSavedIds(ids);
-      setApiStatus('connected');
+      const [saved, liked, dismissed] = await Promise.all([
+        api.getSavedItems(), api.getLikedItems(), api.getDismissedItems()
+      ]);
+      if (version !== libraryVersion.current) return;
+
+      setSavedItems(saved.items);
+      setSavedIds(saved.items.map(idOf));
+      setLikedItems(liked.items);
+      setDismissedItems(dismissed.items);
+      setFeedback(Object.fromEntries([
+        ...liked.items.map(item => [idOf(item), 'like']),
+        ...dismissed.items.map(item => [idOf(item), 'dismiss'])
+      ]));
+      setLibraryLoaded(true);
     } catch (error) {
-      console.error('Could not load saved items:', error.message);
+      if (version !== libraryVersion.current) return;
+      if (error.status === 401) expireSession();
+      else setLibraryError(error.message);
     }
-  }, [authUser, authChecking]);
+  }, [expireSession]);
 
   useEffect(() => {
-    if (!authUser || authChecking || showOnboarding) return;
-    loadSavedItems();
-  }, [authUser, authChecking, showOnboarding, loadSavedItems]);
-
-  const loadLikedItems = useCallback(async () => {
-    if (!authUser || authChecking) return;
-    try {
-      const result = await api.getLikedItems();
-      setLikedItems(result.items || []);
-    } catch (error) {
-      console.error('Could not load liked items:', error.message);
-    }
-  }, [authUser, authChecking]);
-
-  const loadDismissedItems = useCallback(async () => {
-    if (!authUser || authChecking) return;
-    try {
-      const result = await api.getDismissedItems();
-      setDismissedItems(result.items || []);
-    } catch (error) {
-      console.error('Could not load dismissed items:', error.message);
-    }
-  }, [authUser, authChecking]);
-
-  useEffect(() => {
-    if (!authUser || authChecking || showOnboarding) return;
-    loadLikedItems();
-    loadDismissedItems();
-  }, [
-    authUser, authChecking, showOnboarding,
-    loadLikedItems, loadDismissedItems
-  ]);
+    if (signedIn) loadLibrary();
+  }, [signedIn, loadLibrary]);
 
   const notify = message => {
     setToast(message);
-    window.clearTimeout(notify.timeout);
-    notify.timeout = window.setTimeout(() => setToast(''), 2600);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(''), 2600);
   };
 
   const handleAuthenticate = async result => {
@@ -830,6 +870,7 @@ export default function App() {
       throw new Error('Could not load your account profile.');
     }
 
+    setAuthNotice('');
     setAuthUser(user);
     setProfile({
       ...server,
@@ -842,8 +883,6 @@ export default function App() {
     });
     setShowOnboarding(!user.onboardingCompleted);
     setPage('feed');
-    setApiStatus('connected');
-    setApiMessage('');
   };
 
   const completeOnboarding = async values => {
@@ -868,7 +907,6 @@ export default function App() {
         : previous
       );
       localStorage.setItem('sasi-onboarded', 'true');
-      setApiStatus('connected');
       setShowOnboarding(false);
       notify('Your personal feed is ready.');
     } catch (error) {
@@ -878,84 +916,91 @@ export default function App() {
 
   const handleFeedback = async (item, action) => {
     const id = idOf(item);
-
-    const previousAction = feedback[id];
-    const nextAction = action === 'like' && previousAction === 'like' ? 'unlike' : action;
-    setFeedback(prev => {
-      const next = { ...prev };
-      if (nextAction === 'unlike') delete next[id];
-      else next[id] = nextAction;
+    const current = feedback[id];
+    // Pressing an active button again undoes it.
+    const nextAction = action === current ? `un${action}` : action;
+    const show = value => setFeedback(previous => {
+      const next = { ...previous };
+      if (value) next[id] = value;
+      else delete next[id];
       return next;
     });
 
-    if (nextAction === 'dismiss') {
-      if (page !== 'explore') {
-        setPapers(prev => prev.filter(candidate => idOf(candidate) !== id));
-        setStories(prev => prev.filter(candidate => idOf(candidate) !== id));
-      }
-      notify('Moved to Disliked items.');
-    } else if (nextAction === 'undismiss') {
-      notify('Item restored.');
-    } else if (nextAction === 'unlike') {
-      notify('Like removed.');
-    } else {
-      notify('Liked! This helps shape your recommendations.');
-    }
+    libraryVersion.current++;
+    show(nextAction.startsWith('un') ? null : nextAction);
 
     try {
-      const response = await api.sendFeedback(id, nextAction, profile?.id || profile?._id);
-      if (response?.feedback?.likedTopics) {
-        setProfile(prev => {
-          const updated = { ...prev, likedTopics: response.feedback.likedTopics };
-          localStorage.setItem('sasi-profile', JSON.stringify(updated));
-          return updated;
-        });
-      }
-      await Promise.all([
-        loadSavedItems(),
-        loadLikedItems(),
-        loadDismissedItems()
-      ]);
-
-      if (['like', 'unlike', 'dismiss', 'undismiss'].includes(nextAction)) {
-        await loadFeed(page === 'explore' ? 'explore' : 'personalized');
-      }
+      const response = await api.sendFeedback(id, nextAction);
+      setProfile(previous => ({
+        ...previous, likedTopics: response?.feedback?.likedTopics || previous.likedTopics
+      }));
+      notify({
+        like: 'Liked! This helps shape your recommendations.',
+        unlike: 'Like removed.',
+        dismiss: 'Moved to Disliked items.',
+        undismiss: 'Item restored.'
+      }[nextAction]);
     } catch (error) {
-      notify(`Saved on this device. Server sync failed: ${error.message}`);
+      if (error.status === 401) return expireSession();
+      show(current);
+      notify(`That was not saved. ${error.message}`);
+      return loadLibrary();
     }
+
+    await Promise.all([loadLibrary(), showsFeed && loadFeed(feedMode)]);
   };
 
   const handleSave = async item => {
     const id = idOf(item);
     const wasSaved = savedIds.includes(id);
-    const action = wasSaved ? 'unsave' : 'save';
+    const show = saved => setSavedIds(previous => saved
+      ? [...new Set([...previous, id])]
+      : previous.filter(savedId => savedId !== id));
 
-    // Optimistic UI update, rolled back if the server rejects the change.
-    setSavedIds(previous =>
-      wasSaved
-        ? previous.filter(savedId => savedId !== id)
-        : [...previous, id]
-    );
-
-    notify(wasSaved ? 'Removed from saved items.' : 'Saved for later.');
+    libraryVersion.current++;
+    show(!wasSaved);
 
     try {
-      await api.sendFeedback(id, action);
-      await loadSavedItems();
+      await api.sendFeedback(id, wasSaved ? 'unsave' : 'save');
+      notify(wasSaved ? 'Removed from saved items.' : 'Saved for later.');
     } catch (error) {
-      setSavedIds(previous =>
-        wasSaved
-          ? [...new Set([...previous, id])]
-          : previous.filter(savedId => savedId !== id)
-      );
-      notify(`Could not sync saved item: ${error.message}`);
+      if (error.status === 401) return expireSession();
+      show(wasSaved);
+      notify(`That was not saved. ${error.message}`);
     }
+
+    await loadLibrary();
   };
 
   const openItem = item => {
     const url = item.url || item.htmlUrl || item.link || item.externalUrl;
     if (url && url !== '#') window.open(url, '_blank', 'noopener,noreferrer');
     else notify('The original source link is not available for this item yet.');
+  };
+
+  const feed = feeds[feedMode];
+  // Hide a dismissed item at once instead of waiting for the next load.
+  const visible = items => (items || []).filter(item =>
+    feedMode === 'explore' || feedback[idOf(item)] !== 'dismiss');
+  const papers = visible(feed?.papers);
+  const stories = visible(feed?.stories);
+  const covered = feed?.covered || [];
+  const retry = () => { loadLibrary(); if (showsFeed) loadFeed(feedMode); };
+
+  // Shown in place of a list that has never loaded.
+  const feedFallback = !feed && (feedError
+    ? <ErrorState title="Your feed didn’t load" message={feedError} onRetry={retry} />
+    : <Loading />);
+  const libraryFallback = !libraryLoaded && (libraryError
+    ? <ErrorState title="Your items didn’t load" message={libraryError} onRetry={retry} />
+    : <Loading />);
+  // Shown above content that loaded earlier but could not be refreshed.
+  const staleMessage = (showsFeed && feed && feedError) || (libraryLoaded && libraryError);
+
+  const renderCard = item => {
+    const Card = item.type === 'paper' ? ResearchCard : NewsCard;
+    const id = idOf(item);
+    return <Card key={id} item={item} saved={savedIds.includes(id)} feedbackAction={feedback[id]} onSave={handleSave} onFeedback={handleFeedback} onOpen={openItem} />;
   };
 
   const visiblePapers = papers.slice((papersPage - 1) * 10, papersPage * 10);
@@ -980,7 +1025,6 @@ export default function App() {
       setProfile(updated);
       setPapersPage(1);
       setStoriesPage(1);
-      setApiStatus('connected');
       notify('Your preferences have been saved.');
     } catch (error) {
       notify(`Could not save preferences: ${error.message}`);
@@ -991,43 +1035,17 @@ export default function App() {
     try {
       await api.logout();
     } catch (error) {
-      console.error('Logout request failed:', error.message);
+      // The session cookie is still valid, so do not pretend otherwise.
+      return notify(`You are still signed in. ${error.message}`);
     }
-
-    for (const key of [
-      'sasi-user-id',
-      'sasi-profile',
-      'sasi-onboarded',
-      'sasi-feedback',
-      'sasi-saved'
-    ]) {
-      localStorage.removeItem(key);
-    }
-
-    setQuery('');
-    setAuthUser(null);
-    setShowOnboarding(false);
-    setProfile({
-      name: 'AI Explorer',
-      topics: [],
-      likedTopics: [],
-      goal: 'student',
-      project: ''
-    });
-    setFeedback({});
-    setSavedIds([]);
-    setSavedItems([]);
-    setPapers(demoPapers);
-    setStories(demoStories);
-    setPage('feed');
-    setPapersPage(1);
-    setStoriesPage(1);
+    resetSession();
   };
 
   const pageTitle = { feed: 'Your daily AI briefing', explore: 'Explore all', research: 'Research papers', news: 'AI industry news', saved: 'Saved for later', liked: 'Liked items', disliked: 'Disliked items', topics: 'Explore your interests', profile: 'Your profile' }[page] || 'Your daily AI briefing';
 
   if (authChecking) return <div className="app-shell" />;
-  if (!authUser) return <AuthScreen onAuthenticate={handleAuthenticate} />;
+  if (authError) return <div className="app-shell startup-error"><Brand /><ErrorState title="TechCrunch didn’t load" message={authError} onRetry={checkSession} /></div>;
+  if (!authUser) return <AuthScreen onAuthenticate={handleAuthenticate} notice={authNotice} />;
 
   return <div className="app-shell">
     <div className={cx('mobile-sidebar-backdrop', mobileNav && 'mobile-sidebar-backdrop-show')} onClick={() => setMobileNav(false)} />
@@ -1035,11 +1053,9 @@ export default function App() {
       <Sidebar page={page} setPage={p => { setPage(p); setMobileNav(false); }} collapsed={collapsed} setCollapsed={setCollapsed} profile={profile} />
       <div className="main-column">
         <Header query={query} setQuery={setQuery} searchRef={searchRef} theme={theme} setTheme={setTheme} onMobileMenu={() => setMobileNav(!mobileNav)} onProfile={() => setPage('profile')} />
-        {apiStatus === 'demo' && <div className="demo-banner"><span><Sparkles size={15} /> Preview mode</span><p>Showing sample content because the API isn't connected yet.</p><button onClick={() => { loadFeed(); notify('Checking the API connection…'); }}>Retry connection <ArrowRight size={14} /></button></div>}
+        {staleMessage && <div className="notice-banner" role="alert"><span>Couldn’t refresh</span><p>You may be seeing older items. {staleMessage}</p><button onClick={retry}>Try again <ArrowRight size={14} /></button></div>}
         <main className="main-content">
-          {isSearching && <SearchResults query={query.trim()} onClear={() => setQuery('')} renderItem={item => item.type === 'paper'
-            ? <ResearchCard key={idOf(item)} item={item} saved={savedIds.includes(idOf(item))} feedbackAction={feedback[idOf(item)]} onSave={handleSave} onFeedback={handleFeedback} onOpen={openItem} />
-            : <NewsCard key={idOf(item)} item={item} feedbackAction={feedback[idOf(item)]} onFeedback={handleFeedback} onOpen={openItem} />} />}
+          {isSearching && <SearchResults query={query.trim()} onClear={() => setQuery('')} renderItem={renderCard} />}
           {!isSearching && ['feed', 'explore', 'research', 'news', 'saved', 'liked', 'disliked'].includes(page) && <div className={cx('feed-layout', page === 'feed' && 'feed-layout-dashboard')}>
             <section className="feed-main">
               {page !== 'feed' && <div className="welcome-heading">
@@ -1100,6 +1116,7 @@ export default function App() {
     </div>
   </section>
 
+  {feedFallback || <>
   <section className="pulse-dashboard-panel pulse-recommended-panel">
     <div className="pulse-dashboard-section-title">
       <span className="pulse-section-icon"><Sparkles size={18} /></span>
@@ -1111,17 +1128,8 @@ export default function App() {
     </div>
 
     <div className="pulse-recommended-grid">
-      {papers.slice(0, 3).map(item => (
-        <ResearchCard key={`recommended-${idOf(item)}`} item={item}
-          saved={savedIds.includes(idOf(item))}
-          feedbackAction={feedback[idOf(item)]}
-          onSave={handleSave} onFeedback={handleFeedback} onOpen={openItem} />
-      ))}
-      {stories.slice(0, 2).map(item => (
-        <NewsCard key={`recommended-${idOf(item)}`} item={item}
-          onOpen={openItem} onFeedback={handleFeedback}
-          feedbackAction={feedback[idOf(item)]} />
-      ))}
+      {papers.slice(0, 3).map(renderCard)}
+      {stories.slice(0, 2).map(renderCard)}
     </div>
 
     {!papers.length && !stories.length && (
@@ -1141,12 +1149,7 @@ export default function App() {
       <button className="quiet-button" onClick={() => setPage('research')}>All papers <ArrowRight size={14} /></button>
     </div>
     <div className="pulse-recommended-grid">
-      {papers.slice(0, 5).map(item => (
-        <ResearchCard key={`paper-${idOf(item)}`} item={item}
-          saved={savedIds.includes(idOf(item))}
-          feedbackAction={feedback[idOf(item)]}
-          onSave={handleSave} onFeedback={handleFeedback} onOpen={openItem} />
-      ))}
+      {papers.slice(0, 5).map(renderCard)}
     </div>
     {!papers.length && (
       <EmptyState title="No papers available yet"
@@ -1165,11 +1168,7 @@ export default function App() {
       <button className="quiet-button" onClick={() => setPage('news')}>All stories <ArrowRight size={14} /></button>
     </div>
     <div className="pulse-recommended-grid">
-      {stories.slice(0, 5).map(item => (
-        <NewsCard key={`story-${idOf(item)}`} item={item}
-          onOpen={openItem} onFeedback={handleFeedback}
-          feedbackAction={feedback[idOf(item)]} />
-      ))}
+      {stories.slice(0, 5).map(renderCard)}
     </div>
     {!stories.length && (
       <EmptyState title="No stories available yet"
@@ -1178,14 +1177,17 @@ export default function App() {
     )}
   </section>
 
+  </>}
+
   <footer className="content-footer pulse-dashboard-footer">
     <Brand compact />
     <span>Curiosity, with a little more clarity.</span>
     <a href="https://arxiv.org/" target="_blank" rel="noreferrer">Explore original research <ExternalLink size={13} /></a>
   </footer>
 </div>}
-              {/*  */}
-              {page === 'explore' && <>
+              {showsFeed && page !== 'feed' && feedFallback}
+              {['saved', 'liked', 'disliked'].includes(page) && libraryFallback}
+              {page === 'explore' && feed && <>
                 <SectionHeading
                   eyebrow="OPEN DISCOVERY"
                   title="Explore the AI landscape"
@@ -1211,63 +1213,55 @@ export default function App() {
                   >
                     <Newspaper size={16} /> Industry News <span>{stories.length}</span>
                   </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={exploreTab === 'covered'}
+                    className={cx('explore-type-tab', exploreTab === 'covered' && 'explore-type-tab-active')}
+                    onClick={() => { setExploreTab('covered'); setStoriesPage(1); }}
+                  >
+                    <Layers3 size={16} /> Widely Covered <span>{covered.length}</span>
+                  </button>
                 </div>
 
                 {exploreTab === 'research' && <>
                   <div className="cards-stack">
-                    {visiblePapers.map(item => (
-                      <ResearchCard
-                        key={idOf(item)}
-                        item={item}
-                        saved={savedIds.includes(idOf(item))}
-                        feedbackAction={feedback[idOf(item)]}
-                        onSave={handleSave}
-                        onFeedback={handleFeedback}
-                        onOpen={openItem}
-                      />
-                    ))}
+                    {visiblePapers.map(renderCard)}
                   </div>
                   <Pagination page={papersPage} total={papers.length} onChange={setPapersPage} />
                   {!papers.length && <EmptyState title="No papers found" description="New items will appear here as they are collected." />}
                 </>}
 
+                {exploreTab === 'covered' && <>
+                  <div className="cards-stack">{covered.slice((storiesPage - 1) * 10, storiesPage * 10).map(renderCard)}</div>
+                  <Pagination page={storiesPage} total={covered.length} onChange={setStoriesPage} />
+                  {!covered.length && <EmptyState title="No widely covered stories yet" description="Stories reported by more than one source will appear here." />}
+                </>}
+
                 {exploreTab === 'news' && <>
                   <div className="cards-stack">
-                    {visibleStories.map(item => (
-                      <NewsCard
-                        key={idOf(item)}
-                        item={item}
-                        onOpen={openItem}
-                        onFeedback={handleFeedback}
-                        feedbackAction={feedback[idOf(item)]}
-                      />
-                    ))}
+                    {visibleStories.map(renderCard)}
                   </div>
                   <Pagination page={storiesPage} total={stories.length} onChange={setStoriesPage} />
                   {!stories.length && <EmptyState title="No stories found" description="New items will appear here as they are collected." />}
                 </>}
               </>}
-              {page === 'research' && <><SectionHeading eyebrow="THE RESEARCH FRONTIER" title="Papers for curious minds" description="Explore recent work across AI, machine learning, and beyond." /><div className="cards-stack">{visiblePapers.map(item => <ResearchCard key={idOf(item)} item={item} saved={savedIds.includes(idOf(item))} feedbackAction={feedback[idOf(item)]} onSave={handleSave} onFeedback={handleFeedback} onOpen={openItem} />)}</div><Pagination page={papersPage} total={papers.length} onChange={setPapersPage} />{!papers.length && <EmptyState title="No papers found" description="New items will appear here as they are collected." />}</>}
-              {page === 'news' && <><SectionHeading eyebrow="WHAT'S HAPPENING" title="AI, beyond the headlines" description="Related coverage brought together, so you can see the bigger picture." /><div className="cards-stack">{visibleStories.map(item => <NewsCard key={idOf(item)} item={item} onOpen={openItem} onFeedback={handleFeedback} feedbackAction={feedback[idOf(item)]} />)}</div><Pagination page={storiesPage} total={stories.length} onChange={setStoriesPage} />{!stories.length && <EmptyState title="No stories found" description="New items will appear here as they are collected." />}</>}
-              {page === 'saved' && <><SectionHeading eyebrow="YOUR READING LIST" title="Saved for later" description="A quiet corner for the ideas you don't want to lose." /><div className="cards-stack">{savedItems.map(item => (item.type === 'paper' || item._viewType === 'paper') ? <ResearchCard key={idOf(item)} item={item} saved onSave={handleSave} onFeedback={handleFeedback} onOpen={openItem} /> : <NewsCard key={idOf(item)} item={item} onOpen={openItem} onFeedback={handleFeedback} feedbackAction={feedback[idOf(item)]} />)}</div>{!savedItems.length && <EmptyState title="Nothing saved just yet" description="When you find something worth revisiting, save it here." action="Explore your feed" onAction={() => setPage('feed')} />}</>}
-              {page === 'liked' && <>
+              {page === 'research' && feed && <><SectionHeading eyebrow="THE RESEARCH FRONTIER" title="Papers for curious minds" description="Explore recent work across AI, machine learning, and beyond." /><div className="cards-stack">{visiblePapers.map(renderCard)}</div><Pagination page={papersPage} total={papers.length} onChange={setPapersPage} />{!papers.length && <EmptyState title="No papers found" description="New items will appear here as they are collected." />}</>}
+              {page === 'news' && feed && <><SectionHeading eyebrow="WHAT'S HAPPENING" title="AI, beyond the headlines" description="Related coverage brought together, so you can see the bigger picture." /><div className="cards-stack">{visibleStories.map(renderCard)}</div><Pagination page={storiesPage} total={stories.length} onChange={setStoriesPage} />{!stories.length && <EmptyState title="No stories found" description="New items will appear here as they are collected." />}</>}
+              {page === 'saved' && libraryLoaded && <><SectionHeading eyebrow="YOUR READING LIST" title="Saved for later" description="A quiet corner for the ideas you don't want to lose." /><div className="cards-stack">{savedItems.map(renderCard)}</div>{!savedItems.length && <EmptyState title="Nothing saved just yet" description="When you find something worth revisiting, save it here." action="Explore your feed" onAction={() => setPage('feed')} />}</>}
+              {page === 'liked' && libraryLoaded && <>
                 <SectionHeading
                   eyebrow="YOUR FAVORITES"
                   title="Liked items"
                   description="Papers and stories you've marked as useful."
                 />
                 <div className="cards-stack">
-                  {likedItems.map(item => {
-                    const isPaper = item.type === 'paper' || item._viewType === 'paper';
-                    return isPaper
-                      ? <ResearchCard key={idOf(item)} item={item} saved={savedIds.includes(idOf(item))} onSave={handleSave} onFeedback={handleFeedback} onOpen={openItem} feedbackAction="like" />
-                      : <NewsCard key={idOf(item)} item={item} onOpen={openItem} onFeedback={handleFeedback} feedbackAction="like" />;
-                  })}
+                  {likedItems.map(renderCard)}
                 </div>
                 {!likedItems.length && <EmptyState title="Nothing liked yet" description="Like a paper or story to keep it in this library." action="Explore your feed" onAction={() => setPage('feed')} />}
               </>}
 
-              {page === 'disliked' && <>
+              {page === 'disliked' && libraryLoaded && <>
                 <SectionHeading
                   eyebrow="YOUR FILTERS"
                   title="Disliked items"
@@ -1281,7 +1275,7 @@ export default function App() {
                       <p>{item.summary || item.abstract || 'No summary available.'}</p>
                       <div className="card-actions">
                         <button type="button" className="quiet-button" onClick={() => openItem(item)}>Read item <ArrowUpRight size={14} /></button>
-                        <button type="button" className="quiet-button" onClick={() => handleFeedback(item, 'undismiss')}>Restore to feed <ArrowRight size={14} /></button>
+                        <button type="button" className="quiet-button" onClick={() => handleFeedback(item, 'dismiss')}>Restore to feed <ArrowRight size={14} /></button>
                       </div>
                     </div>
                   </article>)}
@@ -1293,10 +1287,11 @@ export default function App() {
             {page !== 'feed' && <RightRail page={page} profile={profile} papers={papers} stories={stories} savedCount={savedIds.length} onEditTopics={() => setPage('topics')} setPage={setPage} onSearch={searchFor} />}
           </div>}
           {!isSearching && page === 'topics' && <TopicsPage profile={profile} onUpdate={updateProfile} />}
-          {!isSearching && page === 'profile' && <ProfilePage profile={profile} onEditTopics={() => setPage('topics')} onLogout={handleLogout} apiStatus={apiStatus} />}
+          {!isSearching && page === 'profile' && <ProfilePage profile={profile} onEditTopics={() => setPage('topics')} onLogout={handleLogout} />}
         </main>
       </div>
     </div>
+    <MobileNav page={isSearching ? '' : page} setPage={setPage} />
     <AnimatePresence>{showOnboarding && <OnboardingModal initialTopics={profile?.topics || []} onClose={() => {}} onComplete={completeOnboarding} />}</AnimatePresence>
     <AnimatePresence>{toast && <motion.div className="toast" role="status" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }}><span className="toast-check"><Check size={15} /></span>{toast}</motion.div>}</AnimatePresence>
   </div>;

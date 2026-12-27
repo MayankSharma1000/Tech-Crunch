@@ -9,13 +9,14 @@ const pythonScript = path.resolve(
 const pythonExecutable = process.env.PYTHON_EXECUTABLE ||
     path.resolve(__dirname, '../../python/.venv/bin/python');
 
-const TIMEOUT_MS = Number(process.env.PYTHON_TIMEOUT_MS) || 30000;
+const TIMEOUT_MS = Number(process.env.PYTHON_TIMEOUT_MS) || 60000;
 
 // Marks failures of the Python runtime itself, where retrying is pointless.
 const unavailable = message =>
     Object.assign(new Error(message), { code: 'PYTHON_UNAVAILABLE' });
 
-const clusterMatches = (candidate, existingItems, threshold) => {
+// Returns groups of article ids that report the same event.
+const groupArticles = items => {
     return new Promise((resolve, reject) => {
         const child = spawn(pythonExecutable, [pythonScript], {
             stdio: ['pipe', 'pipe', 'pipe']
@@ -72,12 +73,8 @@ const clusterMatches = (candidate, existingItems, threshold) => {
             reject(error);
         });
 
-        child.stdin.end(JSON.stringify({
-            candidate,
-            existingItems,
-            threshold
-        }));
+        child.stdin.end(JSON.stringify({ items }));
     });
 };
 
-module.exports = { clusterMatches };
+module.exports = { groupArticles };

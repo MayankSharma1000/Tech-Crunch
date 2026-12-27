@@ -3,7 +3,7 @@ const { XMLParser } = require('fast-xml-parser');
 const Item = require('../models/Item');
 const newsSources = require('../config/newsSources');
 const { extractTopics } = require('../services/aiService');
-const { assignCluster } = require('../services/clusterAssignmentService');
+const { groupRecentNews } = require('../services/storyGroupingService');
 const {
     getPublishedDate,
     isWithinLastDays
@@ -369,11 +369,10 @@ const ingestNews = async () => {
         inserted: 0,
         duplicates: 0,
         topicCalls: 0,
-        clustered: 0,
+        multiSourceStories: 0,
         failed: 0
     };
 
-    let clusteringUnavailable = false;
     // Topics from the taxonomy are always available; AI topics are extra.
     let topicCallsLeft = Number(process.env.MAX_TOPIC_CALLS) || 30;
 
@@ -548,25 +547,6 @@ const ingestNews = async () => {
 
                     stats.upserted++;
                     if (!existingItem) stats.inserted++;
-
-                    // Assign a cluster only when the item is not already assigned.
-                    // The next run picks up anything skipped here.
-                    if (!savedItem.clusterId && !clusteringUnavailable) {
-                        try {
-                            await withRetries(
-                                () => assignCluster(savedItem._id),
-                                3,
-                                error => error.code !== 'PYTHON_UNAVAILABLE'
-                            );
-                        } catch (error) {
-                            if (error.code === 'PYTHON_UNAVAILABLE') {
-                                clusteringUnavailable = true;
-                            }
-                            throw error;
-                        }
-
-                        stats.clustered++;
-                    }
                 } catch (error) {
                     stats.failed++;
 
@@ -584,6 +564,14 @@ const ingestNews = async () => {
                 error.message
             );
         }
+    }
+
+    // One pass over all recent news, so late coverage joins earlier articles.
+    try {
+        stats.multiSourceStories = (await groupRecentNews()).multiSourceStories;
+    } catch (error) {
+        stats.failed++;
+        console.error('Story grouping failed:', error.message);
     }
 
     console.log('News ingestion finished:', stats);

@@ -15,12 +15,9 @@ test('against a temporary database', { skip: !hasMongod && 'mongod is not instal
     const Item = require('../src/models/Item');
     const Cluster = require('../src/models/Cluster');
     const python = require('../src/services/pythonClusteringService');
-    let representativesSeen;
-    python.clusterMatches = async (_item, representatives) => {
-        representativesSeen = representatives;
-        return [];
-    };
-    const { assignCluster } = require('../src/services/clusterAssignmentService');
+    let groups = [];
+    python.groupArticles = async () => groups;
+    const { groupRecentNews } = require('../src/services/storyGroupingService');
     const { summarizePendingItems } = require('../src/services/summaryService');
     const ingestNews = require('../src/ingestion/newsIngestion');
     const app = require('../src/app');
@@ -132,18 +129,34 @@ test('against a temporary database', { skip: !hasMongod && 'mongod is not instal
         assert.equal((await login('a@example.com', '203.0.113.10')).status, 401);
     });
 
-    await t.test('clustering compares against representatives only', async () => {
-        await Item.deleteMany({});
-        const representative = await addItem({ type: 'news', source: 'A' });
-        const cluster = await Cluster.create({
-            label: 'x', type: 'news', representativeItem: representative._id
-        });
-        await Item.updateOne({ _id: representative._id }, { clusterId: cluster._id });
-        await addItem({ type: 'news', source: 'B', clusterId: cluster._id });
-        const candidate = await addItem({ type: 'news', source: 'C' });
+    await t.test('related news is regrouped without disturbing stable stories', async () => {
+        await Promise.all([Item.deleteMany({}), Cluster.deleteMany({})]);
+        const [a, b, c] = await Promise.all(['A', 'B', 'C'].map(source =>
+            addItem({ type: 'news', source })));
+        const clusterOf = async item =>
+            String((await Item.findById(item._id)).clusterId);
 
-        await assignCluster(candidate._id);
-        assert.deepEqual(representativesSeen.map(item => String(item._id)), [representative.id]);
+        // Nothing related: every article is its own story.
+        assert.equal((await groupRecentNews()).multiSourceStories, 0);
+        assert.equal(await Cluster.countDocuments(), 3);
+        const first = await clusterOf(a);
+
+        // Later the grouping finds a match. The leftover story disappears.
+        groups = [[a.id, b.id]];
+        assert.equal((await groupRecentNews()).multiSourceStories, 1);
+        assert.equal(await clusterOf(a), await clusterOf(b));
+        assert.notEqual(await clusterOf(a), await clusterOf(c));
+        assert.equal(await Cluster.countDocuments(), 2);
+        assert.equal((await Cluster.findById(await clusterOf(a))).itemCount, 2);
+
+        // Running again changes nothing; a wrong match can be split again.
+        const stable = await clusterOf(a);
+        await groupRecentNews();
+        assert.equal(await clusterOf(a), stable);
+        groups = [];
+        await groupRecentNews();
+        assert.notEqual(await clusterOf(a), await clusterOf(b));
+        assert.ok(first);
     });
 
     const aiReply = content => async () => new Response(

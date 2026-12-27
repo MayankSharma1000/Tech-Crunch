@@ -1,94 +1,98 @@
+"""Groups news articles that report the same event.
+
+Reads {"items": [{id, title, text, source, official, publishedAt}]} from stdin
+and writes a list of groups of ids to stdout. Ungrouped articles are left out.
+"""
 import json
 import sys
+from datetime import datetime
 
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-
-GENERIC_TAGS = {
-    "ai",
-    "industry-news",
-    "technology",
-    "news",
-    "artificial intelligence",
-    "machine learning",
-}
-
-
-def item_text(item):
-    title = item.get("title") or ""
-    summary = item.get("summary") or ""
-
-    tags = [
-        str(tag)
-        for tag in (item.get("topicTags") or [])
-        if str(tag).strip().lower() not in GENERIC_TAGS
-    ]
-
-    # Give titles greater influence than summaries.
-    return " ".join([title, title, title, summary, summary, *tags])
+# Tuned on 313 live articles from 23 feeds (December 2026): below this, pairs
+# usually share a subject but not an event.
+THRESHOLD = 0.30
+# Headlines alone are weak evidence, but must have something in common.
+MIN_TITLE_SIMILARITY = 0.15
+# One outlet rarely covers an event twice; its articles just sound alike.
+SAME_SOURCE_THRESHOLD = 0.60
+MAX_DAYS_APART = 3
+LEAD_LENGTH = 1500
 
 
-def cluster_matches(candidate, existing_items, threshold=0.75):
-    eligible = [
-        item for item in existing_items
-        if item.get("type") == candidate.get("type")
-    ]
+def similarity(documents):
+    vectorizer = TfidfVectorizer(stop_words="english", sublinear_tf=True)
+    return cosine_similarity(vectorizer.fit_transform(documents))
 
-    if not eligible:
+
+def group_articles(items):
+    if len(items) < 2:
         return []
 
-    documents = [
-        item_text(candidate),
-        *[item_text(item) for item in eligible],
+    titles = [item.get("title") or "" for item in items]
+    leads = [
+        f"{title} {title} {(item.get('text') or '')[:LEAD_LENGTH]}"
+        for title, item in zip(titles, items)
     ]
-
-    if not documents[0].strip():
-        return []
-
-    vectorizer = TfidfVectorizer(
-        lowercase=True,
-        stop_words="english",
-        ngram_range=(1, 2),
-        sublinear_tf=True,
-    )
 
     try:
-        matrix = vectorizer.fit_transform(documents)
-    except ValueError:
+        title_scores = similarity(titles)
+        scores = similarity(leads)
+    except ValueError:  # Nothing but stop words.
         return []
 
-    scores = cosine_similarity(matrix[0:1], matrix[1:]).flatten()
+    dates = [
+        datetime.fromisoformat(item["publishedAt"].replace("Z", "+00:00"))
+        for item in items
+    ]
 
-    matches = []
+    def days_apart(a, b):
+        return abs((dates[a] - dates[b]).total_seconds()) / 86400
 
-    for item, score in zip(eligible, scores):
-        score = float(score)
+    def same_event(a, b):
+        if days_apart(a, b) > MAX_DAYS_APART:
+            return False
+        if items[a]["source"] == items[b]["source"]:
+            return scores[a, b] >= SAME_SOURCE_THRESHOLD
+        # Two companies' own blogs announce different things.
+        if items[a].get("official") and items[b].get("official"):
+            return False
+        return (
+            scores[a, b] >= THRESHOLD
+            and title_scores[a, b] >= MIN_TITLE_SIMILARITY
+        )
 
-        if score >= threshold:
-            matches.append({
-                "id": str(item.get("_id") or item.get("id") or ""),
-                "similarity": round(score, 6),
-            })
-
-    return sorted(
-        matches,
-        key=lambda match: match["similarity"],
+    pairs = sorted(
+        (
+            (float(scores[a, b]), a, b)
+            for a in range(len(items))
+            for b in range(a)
+            if same_event(a, b)
+        ),
         reverse=True,
     )
 
+    # Merge the best pairs first. The average keeps loosely related articles
+    # from being chained into one big story.
+    group_of = {index: [index] for index in range(len(items))}
+    for _, a, b in pairs:
+        left, right = group_of[a], group_of[b]
+        if left is right:
+            continue
+        links = [(x, y) for x in left for y in right]
+        average = sum(scores[x, y] for x, y in links) / len(links)
+        if average < THRESHOLD or any(
+            days_apart(x, y) > MAX_DAYS_APART for x, y in links
+        ):
+            continue
+        merged = left + right
+        for index in merged:
+            group_of[index] = merged
 
-def main():
-    request = json.load(sys.stdin)
-
-    result = cluster_matches(
-        request.get("candidate", {}),
-        request.get("existingItems", []),
-        float(request.get("threshold", 0.75)),
-    )
-
-    json.dump(result, sys.stdout)
+    groups = {id(group): group for group in group_of.values() if len(group) > 1}
+    return [[items[index]["id"] for index in group] for group in groups.values()]
 
 
 if __name__ == "__main__":
-    main()
+    json.dump(group_articles(json.load(sys.stdin)["items"]), sys.stdout)

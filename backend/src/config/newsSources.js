@@ -1,24 +1,29 @@
 // aiOnly:   every article is about AI, so nothing is filtered out.
 // topic:    a specialist source; every article is kept and tagged with it.
 // anyTopic: a general source; kept when it matches any topic in the taxonomy.
+// official: an organization's own blog, not a news outlet.
 // Otherwise only AI-related articles are kept.
 const newsSources = [
     {
         name: 'OpenAI News',
+        official: true,
         url: 'https://openai.com/news/rss.xml',
         aiOnly: true
     },
     {
         name: 'Google DeepMind',
+        official: true,
         url: 'https://deepmind.google/blog/rss.xml',
         aiOnly: true
     },
     {
         name: 'Microsoft Research',
+        official: true,
         url: 'https://www.microsoft.com/en-us/research/feed/'
     },
     {
         name: 'NVIDIA Blog',
+        official: true,
         url: 'https://blogs.nvidia.com/feed/'
     },
     {
@@ -59,16 +64,19 @@ const newsSources = [
     },
     {
         name: 'Google Cloud Blog',
+        official: true,
         url: 'https://cloudblog.withgoogle.com/rss/',
         topic: 'cloud computing'
     },
     {
         name: 'Cloudflare Blog',
+        official: true,
         url: 'https://blog.cloudflare.com/rss/',
         topic: 'cloud computing'
     },
     {
         name: 'CNCF',
+        official: true,
         url: 'https://www.cncf.io/feed/',
         topic: 'cloud computing'
     },
@@ -84,6 +92,7 @@ const newsSources = [
     },
     {
         name: 'GitHub Blog',
+        official: true,
         url: 'https://github.blog/feed/',
         topic: 'software engineering'
     },
@@ -103,11 +112,13 @@ const newsSources = [
     },
     {
         name: 'Hugging Face',
+        official: true,
         url: 'https://huggingface.co/blog/feed.xml',
         aiOnly: true
     },
     {
         name: 'Google Research',
+        official: true,
         url: 'https://research.google/blog/rss/',
         aiOnly: true
     }

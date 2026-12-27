@@ -1,5 +1,6 @@
 const express = require('express');
 const UserProfile = require('../models/UserProfile');
+const Cluster = require('../models/Cluster');
 const { rankItems } = require('../services/rankingService');
 const {
     findItems,
@@ -8,6 +9,7 @@ const {
     toPublicItem
 } = require('../services/feedService');
 const { searchItems } = require('../services/searchService');
+const { addStorySources } = require('../services/storyService');
 const { optionalAuth } = require('../middleware/authMiddleware');
 
 const router = express.Router();
@@ -38,7 +40,11 @@ router.get('/search', async (req, res) => {
     const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 10));
 
     try {
-        return res.json(await searchItems({ q, type, page, limit }));
+        const result = await searchItems({ q, type, page, limit });
+        return res.json({
+            ...result,
+            items: await addStorySources(result.items)
+        });
     } catch (error) {
         console.error('Search failed:', error.message);
         return res.status(500).json({ error: 'Search is not available right now.' });
@@ -78,6 +84,16 @@ router.get('/', optionalAuth, async (req, res) => {
 
         if (req.query.topic) {
             filter.topicTags = String(req.query.topic);
+        }
+
+        // ?coverage=multiple: only stories reported in several articles.
+        if (req.query.coverage === 'multiple') {
+            filter.type = 'news';
+            filter.clusterId = {
+                $in: await Cluster.distinct('_id', {
+                    type: 'news', itemCount: { $gte: 2 }
+                })
+            };
         }
 
         // Explore mode ignores personal preferences and dismissed items.
@@ -208,7 +224,7 @@ router.get('/', optionalAuth, async (req, res) => {
                 interests: profile.interests || [],
                 likedTopics: profile.likedTopics || []
             },
-            items: pageItems.map(toPublicItem)
+            items: await addStorySources(pageItems.map(toPublicItem))
         });
     } catch (error) {
         console.error('Failed to fetch items:', error.message);

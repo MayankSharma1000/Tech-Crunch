@@ -3,15 +3,22 @@ const API_BASE = (
 ).replace(/\/$/, '');
 
 async function request(path, options = {}) {
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    credentials: 'include',
-    headers: {
-      Accept: 'application/json',
-      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-      ...options.headers
-    }
-  });
+  let response;
+
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      credentials: 'include',
+      headers: {
+        Accept: 'application/json',
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...options.headers
+      }
+    });
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    throw new Error('The server could not be reached. Check your connection and try again.');
+  }
 
   const raw = await response.text();
   let data;
@@ -23,9 +30,13 @@ async function request(path, options = {}) {
   }
 
   if (!response.ok) {
-    throw new Error(
-      data?.message || data?.error || `Request failed (${response.status})`
+    // Hosts answer with HTML when the API itself is down.
+    const error = new Error(
+      data?.message || data?.error ||
+      'The service is not available right now. Please try again in a moment.'
     );
+    error.status = response.status;
+    throw error;
   }
 
   return data;
@@ -79,14 +90,10 @@ export const api = {
     });
   },
 
-  async getFeed(profileId, mode = 'personalized') {
+  async getFeed(mode = 'personalized') {
     const common = new URLSearchParams({ limit: '50', mode });
 
-    if (profileId && mode !== 'explore') {
-      common.set('userId', profileId);
-    }
-
-    const [paperResult, newsResult] = await Promise.all([
+    const [paperResult, newsResult, coveredResult] = await Promise.all([
       request(`/items?${new URLSearchParams({
         ...Object.fromEntries(common),
         type: 'paper'
@@ -94,12 +101,15 @@ export const api = {
       request(`/items?${new URLSearchParams({
         ...Object.fromEntries(common),
         type: 'news'
-      })}`)
+      })}`),
+      mode === 'explore' &&
+        request(`/items?${new URLSearchParams({ ...Object.fromEntries(common), coverage: 'multiple' })}`)
     ]);
 
     return {
       papers: paperResult.items || [],
-      stories: newsResult.items || []
+      stories: newsResult.items || [],
+      covered: coveredResult?.items || []
     };
   },
 
