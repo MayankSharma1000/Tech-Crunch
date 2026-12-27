@@ -1,6 +1,13 @@
 const MODEL = process.env.OPENROUTER_MODEL;
 const API_KEY = process.env.OPENROUTER_API_KEY;
 
+// Longer waits are left to the next ingestion run.
+const MAX_RETRY_DELAY_MS = 60000;
+
+// The provider answered, but the answer was unusable.
+const invalidOutput = message =>
+    Object.assign(new Error(message), { isInvalidOutput: true });
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const requestAI = async (messages, maxTokens = 300) => {
@@ -99,7 +106,7 @@ const requestAI = async (messages, maxTokens = 300) => {
             const content = result.choices?.[0]?.message?.content;
 
             if (typeof content !== 'string' || !content.trim()) {
-                throw new Error('AI provider returned empty content.');
+                throw invalidOutput('AI provider returned empty content.');
             }
 
             return content.trim();
@@ -154,6 +161,8 @@ const requestAI = async (messages, maxTokens = 300) => {
                 }
             }
 
+            if (delay > MAX_RETRY_DELAY_MS) throw error;
+
             console.warn(
                 `AI request failed: ${error.message}. ` +
                 `Retrying (${attempt + 1}/${maxAttempts}) in ` +
@@ -200,8 +209,9 @@ const summarizeText = async (text) => {
     const cleaned = summary.replace(/\s+/g, ' ').trim();
     const wordCount = cleaned.split(/\s+/).filter(Boolean).length;
 
-    console.log('DEBUG: Generated summary:', cleaned);
-    console.log('DEBUG: Word count:', wordCount);
+    if (/^["'`*]*INSUFFICIENT_SOURCE\b/.test(cleaned)) {
+        return 'INSUFFICIENT_SOURCE';
+    }
 
     const invalidPatterns = [
         /the user gave/i,
@@ -214,21 +224,21 @@ const summarizeText = async (text) => {
     ];
 
     if (wordCount < 12 || wordCount > 100) {
-        throw new Error(
+        throw invalidOutput(
             `AI summary has an invalid word count (${wordCount}; expected 12-100).`
         );
     }
 
     if (cleaned.length > 1200) {
-        throw new Error('AI summary exceeded the maximum length.');
+        throw invalidOutput('AI summary exceeded the maximum length.');
     }
 
     if (/[,:;]\s*$/.test(cleaned) || !/[.!?]["')\]]?$/.test(cleaned)) {
-        throw new Error('AI summary appears incomplete.');
+        throw invalidOutput('AI summary appears incomplete.');
     }
 
     if (invalidPatterns.some((pattern) => pattern.test(cleaned))) {
-        throw new Error('AI returned instructions instead of a summary.');
+        throw invalidOutput('AI returned instructions instead of a summary.');
     }
 
     return cleaned;

@@ -5,7 +5,8 @@ const cors = require('cors');
 const helmet = require('helmet');
 const { rateLimit } = require('express-rate-limit');
 
-const connectDB = require('./config/database');
+const mongoose = require('mongoose');
+const { connectWithRetry } = require('./config/database');
 const startScheduler = require('./ingestion/scheduler');
 
 const healthRoutes = require('./routes/healthRoutes');
@@ -16,6 +17,14 @@ const authRoutes = require('./routes/authRoutes');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+// Behind Render's proxy, req.ip is only the real client when the proxy is
+// trusted. Set TRUST_PROXY_HOPS if more proxies sit in front of the API.
+const trustProxyHops = Number(
+    process.env.TRUST_PROXY_HOPS ??
+    (process.env.NODE_ENV === 'production' ? 1 : 0)
+);
+app.set('trust proxy', Number.isInteger(trustProxyHops) ? trustProxyHops : 0);
 
 const allowedOrigins = [
     'http://localhost:5173',
@@ -40,7 +49,8 @@ app.use(express.json());
 // API rate limiting
 const apiLimiter = rateLimit({
     windowMs: 60 * 1000,
-    limit: 100,
+    limit: 300,
+    skip: req => req.path === '/health/live',
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     message: {
@@ -53,24 +63,48 @@ app.use('/api', apiLimiter);
 
 // API routes
 app.use('/api/health', healthRoutes);
+
+// Fail fast instead of letting requests wait for a missing database.
+app.use('/api', (req, res, next) => {
+    if (mongoose.connection.readyState === 1) return next();
+    return res.status(503).json({
+        error: 'The service is temporarily unavailable. Please try again shortly.'
+    });
+});
+
 app.use('/api/auth', authRoutes);
 app.use('/api/items', itemRoutes);
 app.use('/api/feedback', feedbackRoutes);
 app.use('/api/profiles', profileRoutes);
 
-const startServer = async () => {
-    try {
-        await connectDB();
+const startServer = () => {
+    // Listen before connecting: the host sees a live service, and the health
+    // check can report a database problem instead of requests hanging.
+    const server = app.listen(PORT, error => {
+        if (error) {
+            console.error('Could not start the server:', error.message);
+            process.exit(1);
+        }
+        console.log(`Server listening on port ${PORT}`);
+    });
 
-        startScheduler();
+    connectWithRetry().then(startScheduler);
 
-        app.listen(PORT, () => {
-            console.log(`Server listening on port ${PORT}`);
+    // Finish open requests when the host stops or redeploys the service.
+    for (const signal of ['SIGTERM', 'SIGINT']) {
+        process.once(signal, () => {
+            console.log(`${signal} received. Shutting down.`);
+            setTimeout(() => process.exit(1), 10000).unref();
+            server.close(async () => {
+                await mongoose.disconnect().catch(() => {});
+                process.exit(0);
+            });
         });
-    } catch (error) {
-        console.error('Application startup failed:', error.message);
-        process.exit(1);
     }
 };
 
-startServer();
+if (require.main === module) {
+    startServer();
+}
+
+module.exports = app;

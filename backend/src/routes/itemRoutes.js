@@ -1,10 +1,24 @@
 const express = require('express');
 const UserProfile = require('../models/UserProfile');
-const Item = require('../models/Item');
 const { rankItems } = require('../services/rankingService');
+const {
+    findItems,
+    findCandidates,
+    loadTagAffinity,
+    toPublicItem
+} = require('../services/feedService');
 const { optionalAuth } = require('../middleware/authMiddleware');
 
 const router = express.Router();
+
+// Accepts ?interests=a,b as well as repeated ?interests=a&interests=b.
+const parseList = value => [value]
+    .flat()
+    .join(',')
+    .split(',')
+    .map(entry => entry.trim())
+    .filter(Boolean)
+    .slice(0, 30);
 
 // GET /api/items
 // Query parameters:
@@ -38,7 +52,7 @@ router.get('/', optionalAuth, async (req, res) => {
         }
 
         if (req.query.topic) {
-            filter.topicTags = req.query.topic;
+            filter.topicTags = String(req.query.topic);
         }
 
         // Explore mode ignores personal preferences and dismissed items.
@@ -75,21 +89,23 @@ router.get('/', optionalAuth, async (req, res) => {
 
         // 4. Allow explicit query parameters to override saved preferences.
         if (req.query.interests !== undefined) {
-            profile.interests = req.query.interests
-                .split(',')
-                .map(value => value.trim())
-                .filter(Boolean);
-        }
-
-        if (req.query.likedTopics !== undefined) {
-            profile.likedTopics = req.query.likedTopics
-                .split(',')
-                .map(value => value.trim())
-                .filter(Boolean);
+            profile.interests = parseList(req.query.interests);
         }
 
         if (req.query.projectDescription !== undefined) {
-            profile.projectDescription = req.query.projectDescription;
+            profile.projectDescription = String(req.query.projectDescription)
+                .slice(0, 1000);
+        }
+
+        if (!exploreMode) {
+            profile.tagAffinity = await loadTagAffinity(profile);
+        }
+
+        if (req.query.likedTopics !== undefined) {
+            profile.likedTopics = parseList(req.query.likedTopics);
+            profile.tagAffinity = Object.fromEntries(
+                profile.likedTopics.map(topic => [topic.toLowerCase(), 1])
+            );
         }
 
         // 5. Exclude items dismissed by this user.
@@ -99,19 +115,15 @@ router.get('/', optionalAuth, async (req, res) => {
             };
         }
 
-        // 6. Fetch a larger pool so deduplication doesn't shrink the feed.
-        const items = await Item.find(filter)
-            .sort({ publishedAt: -1 })
-            .limit(candidateLimit)
-            .select('-embedding -rawText')
-            .lean();
-
+        // 6. Explore lists the newest items; the personalized feed also
+        // searches recent weeks for items matching the profile.
         // 7. Rank all candidates before deduplicating.
         const rankedItems = exploreMode
-            ? items.sort((a, b) =>
-                new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0)
-              )
-            : rankItems(items, profile);
+            ? await findItems(filter, candidateLimit)
+            : rankItems(
+                await findCandidates(filter, profile, candidateLimit),
+                profile
+            );
 
         // 8. Keep the highest-ranked representative from each cluster.
         // Items without a cluster are kept unless their normalized title
@@ -171,7 +183,7 @@ router.get('/', optionalAuth, async (req, res) => {
                 interests: profile.interests || [],
                 likedTopics: profile.likedTopics || []
             },
-            items: pageItems
+            items: pageItems.map(toPublicItem)
         });
     } catch (error) {
         console.error('Failed to fetch items:', error.message);

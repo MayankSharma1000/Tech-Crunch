@@ -1,11 +1,23 @@
 const Item = require('../models/Item');
 const { summarizeText } = require('./aiService');
 
+const MAX_SUMMARY_ATTEMPTS = 3;
+
+// Errors that say something about this item, not about the provider.
+const isItemFailure = error =>
+    error.isInvalidOutput || [400, 413, 422].includes(error.status);
+
+const markInsufficient = item => Item.updateOne(
+    { _id: item._id },
+    { $set: { summaryStatus: 'insufficient' } }
+);
+
 const summarizePendingItems = async (limit = 5) => {
-    const safeLimit = Math.min(Math.max(limit, 1), 10);
+    const safeLimit = Math.min(Math.max(limit, 1), 50);
 
     const items = await Item.find({
         type: 'news',
+        summaryStatus: { $nin: ['insufficient', 'failed'] },
         rawText: { $exists: true, $ne: '' },
         $or: [
             { summary: { $exists: false } },
@@ -15,7 +27,7 @@ const summarizePendingItems = async (limit = 5) => {
     })
         .sort({ publishedAt: -1 })
         .limit(safeLimit)
-        .select('_id title type rawText summary');
+        .select('_id title type rawText summary summaryAttempts');
 
     const stats = {
         found: items.length,
@@ -33,6 +45,7 @@ const summarizePendingItems = async (limit = 5) => {
 
             if (wordCount < 40) {
                 stats.skipped++;
+                await markInsufficient(item);
 
                 console.log(
                     `Skipped: source text is too short (${wordCount} words).`
@@ -49,6 +62,7 @@ const summarizePendingItems = async (limit = 5) => {
                 summary.trim().split(/\s+/).length < 12
             ) {
                 stats.skipped++;
+                await markInsufficient(item);
 
                 console.log(
                     'Skipped: the source did not produce a usable summary.'
@@ -67,7 +81,7 @@ const summarizePendingItems = async (limit = 5) => {
                     ]
                 },
                 {
-                    $set: { summary: summary.trim() }
+                    $set: { summary: summary.trim(), summaryStatus: 'done' }
                 }
             );
 
@@ -85,6 +99,19 @@ const summarizePendingItems = async (limit = 5) => {
                 `Summary failed for "${item.title}":`,
                 error.message
             );
+
+            if (isItemFailure(error)) {
+                const attempts = (item.summaryAttempts || 0) + 1;
+
+                await Item.updateOne({ _id: item._id }, {
+                    $set: {
+                        summaryAttempts: attempts,
+                        summaryStatus: attempts >= MAX_SUMMARY_ATTEMPTS
+                            ? 'failed'
+                            : 'pending'
+                    }
+                });
+            }
 
             // Stop processing when the provider's daily quota is exhausted.
             if (error.isQuotaExhausted) {

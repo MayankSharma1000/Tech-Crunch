@@ -8,6 +8,8 @@ const {
     getPublishedDate,
     isWithinLastDays
 } = require('../utils/dateUtils');
+const { isAiRelevant } = require('../utils/relevance');
+const { countWords, resolveArticleText } = require('../utils/articleUpdate');
 const { Readability } = require('@mozilla/readability');
 const { JSDOM } = require('jsdom');
 
@@ -173,9 +175,6 @@ const getArticleImage = (article) => {
 };
 const MIN_ARTICLE_WORDS = 40;
 
-const countWords = (text = '') =>
-    text.trim().split(/\s+/).filter(Boolean).length;
-
 const fetchFullArticleText = async (url) => {
     let parsedUrl;
 
@@ -268,54 +267,13 @@ const fetchFullArticleText = async (url) => {
 };
 
 
-const isAiRelevant = (title, description) => {
-    const text = `${title} ${description}`.toLowerCase();
-
-    const aiKeywords = [
-        'artificial intelligence',
-        'machine learning',
-        'deep learning',
-        'large language model',
-        'language model',
-        'generative ai',
-        'computer vision',
-        'neural network',
-        'robotics',
-        'ai model',
-        'ai research',
-        'ai agent',
-        'ai agents',
-        'llm',
-        'llms',
-        'chatgpt',
-        'transformer model',
-        'text-to-image',
-        'text to image',
-        'image generation',
-        'video generation',
-        'speech recognition',
-        'natural language processing',
-        'reinforcement learning',
-        'multimodal ai',
-        'inference',
-        'model training'
-    ];
-    return aiKeywords.some(keyword => text.includes(keyword));
-};
-
 const normalizeArticle = (article, source) => {
     const title = cleanHtml(article.title);
     const url = getArticleLink(article).trim();
 
     const rawText = getBestArticleText(article);
-    if (rawText.split(/\s+/).filter(Boolean).length < 40) {
-        console.log(
-            `[Short source] ${title}: ` +
-            `${rawText.split(/\s+/).filter(Boolean).length} words`
-        );
-    }
-
-    if (!title || !url || !isAiRelevant(title, rawText)) {
+    // Feeds published by AI labs are relevant by definition.
+    if (!title || !url || !(source.aiOnly || isAiRelevant(title, rawText))) {
         return null;
     }
 
@@ -343,7 +301,11 @@ const normalizeArticle = (article, source) => {
 const sleep = (ms) =>
     new Promise(resolve => setTimeout(resolve, ms));
 
-const withRetries = async (operation, maxAttempts = 3) => {
+const withRetries = async (
+    operation,
+    maxAttempts = 3,
+    isRetryable = () => true
+) => {
     let lastError;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -356,6 +318,8 @@ const withRetries = async (operation, maxAttempts = 3) => {
                 `Operation failed (attempt ${attempt}/${maxAttempts}):`,
                 error.message
             );
+
+            if (!isRetryable(error)) break;
 
             if (attempt < maxAttempts) {
                 await sleep(500 * attempt);
@@ -375,6 +339,8 @@ const ingestNews = async () => {
         clustered: 0,
         failed: 0
     };
+
+    let clusteringUnavailable = false;
 
     for (const source of newsSources) {
         stats.sources++;
@@ -423,43 +389,34 @@ const ingestNews = async () => {
 
                 stats.eligible++;
 
-                const feedWordCount = countWords(item.rawText);
-
-                if (feedWordCount < MIN_ARTICLE_WORDS) {
-                    console.log(
-                        `[Article fallback] "${item.title}" has only ` +
-                        `${feedWordCount} feed words. Fetching article page...`
-                    );
-
-                    const fullText = await fetchFullArticleText(item.url);
-                    const fullWordCount = countWords(fullText);
-
-                    if (fullWordCount > feedWordCount) {
-                        item.rawText = fullText;
-
-                        console.log(
-                            `[Article fallback] Extracted ${fullWordCount} words ` +
-                            `for "${item.title}".`
-                        );
-                    } else {
-                        console.log(
-                            `[Article fallback] No longer article text available ` +
-                            `for "${item.title}".`
-                        );
-                    }
-                }
-
                 try {
                     const existingItem = await Item.findOne({
                         source: item.source,
                         externalId: item.externalId
                     }).select('rawText topicTags summary clusterId');
 
+                    // Fetch the page only when neither the feed nor the
+                    // database already has usable text.
+                    if (
+                        countWords(item.rawText) < MIN_ARTICLE_WORDS &&
+                        countWords(existingItem?.rawText) < MIN_ARTICLE_WORDS
+                    ) {
+                        const fullText = await fetchFullArticleText(item.url);
+
+                        if (countWords(fullText) > countWords(item.rawText)) {
+                            item.rawText = fullText;
+                        }
+                    }
+
+                    const { rawText, materiallyChanged } =
+                        resolveArticleText(existingItem, item.rawText);
+                    item.rawText = rawText;
+
                     let topicTags = item.topicTags;
 
                     const needsTopicExtraction =
                         !existingItem ||
-                        existingItem.rawText !== item.rawText ||
+                        materiallyChanged ||
                         !existingItem.topicTags ||
                         existingItem.topicTags.length <= 2;
 
@@ -499,15 +456,17 @@ const ingestNews = async () => {
                         topicTags
                     };
 
-                    // Preserve existing generated summaries and cluster IDs.
-                    const sourceTextChanged =
-                        Boolean(existingItem) && existingItem.rawText !== item.rawText;
-
-                    if (existingItem?.summary && !sourceTextChanged) {
-                        updateFields.summary = existingItem.summary;
+                    // Keep the generated summary unless the source text grew
+                    // enough to justify a new one.
+                    if (existingItem && !materiallyChanged) {
+                        delete updateFields.summary;
+                    } else {
+                        updateFields.summaryStatus = 'pending';
+                        updateFields.summaryAttempts = 0;
                     }
-                    else {
-                        updateFields.summary = '';
+
+                    if (!updateFields.imageUrl) {
+                        delete updateFields.imageUrl;
                     }
 
                     if (existingItem?.clusterId) {
@@ -545,10 +504,20 @@ const ingestNews = async () => {
                     stats.upserted++;
 
                     // Assign a cluster only when the item is not already assigned.
-                    if (!savedItem.clusterId) {
-                        await withRetries(
-                            () => assignCluster(savedItem._id)
-                        );
+                    // The next run picks up anything skipped here.
+                    if (!savedItem.clusterId && !clusteringUnavailable) {
+                        try {
+                            await withRetries(
+                                () => assignCluster(savedItem._id),
+                                3,
+                                error => error.code !== 'PYTHON_UNAVAILABLE'
+                            );
+                        } catch (error) {
+                            if (error.code === 'PYTHON_UNAVAILABLE') {
+                                clusteringUnavailable = true;
+                            }
+                            throw error;
+                        }
 
                         stats.clustered++;
                     }
@@ -577,3 +546,6 @@ const ingestNews = async () => {
 };
 
 module.exports = ingestNews;
+module.exports.normalizeArticle = normalizeArticle;
+module.exports.getEntries = getEntries;
+module.exports.parser = parser;

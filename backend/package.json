@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node src/app.js",
     "dev": "nodemon src/app.js",
-    "ingest": "node -e \"require('./src/ingestion/runIngestion')().catch(error => { console.error(error); process.exitCode = 1; })\"",
+    "ingest": "node src/jobs/ingest.js",
+    "test": "node --test --test-force-exit \"test/**/*.test.js\"",
     "test:clustering": "node testClusteringService.js",
     "test:news-clustering": "node testRealNewsClustering.js"
   },

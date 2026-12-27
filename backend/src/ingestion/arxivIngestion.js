@@ -3,6 +3,7 @@ const Item = require('../models/Item');
 
 const ARXIV_API_URL = 'https://export.arxiv.org/api/query';
 const MAX_RESULTS = 50;
+const REQUEST_TIMEOUT_MS = 60000;
 
 const parser = new XMLParser({
     ignoreAttributes: false,
@@ -43,7 +44,8 @@ const ingestArxivPapers = async (category) => {
             );
 
             const response = await fetch(
-                `${ARXIV_API_URL}?${queryParams.toString()}`
+                `${ARXIV_API_URL}?${queryParams.toString()}`,
+                { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }
             );
 
             if (!response.ok) {

@@ -43,6 +43,16 @@ const itemSchema = new mongoose.Schema(
             type: String,
             default: ''
         },
+        // 'insufficient' and 'failed' items are not retried until their text changes.
+        summaryStatus: {
+            type: String,
+            enum: ['pending', 'done', 'insufficient', 'failed'],
+            default: 'pending'
+        },
+        summaryAttempts: {
+            type: Number,
+            default: 0
+        },
         embedding: {
             type: [Number],
             default: undefined
@@ -67,5 +77,10 @@ itemSchema.index(
     {source: 1, externalId: 1},
     {unique: true}
 );
+
+itemSchema.index({ type: 1, publishedAt: -1 });
+itemSchema.index({ publishedAt: -1 });
+itemSchema.index({ topicTags: 1, publishedAt: -1 });
+itemSchema.index({ clusterId: 1 });
 
 module.exports = mongoose.model('Item', itemSchema);
