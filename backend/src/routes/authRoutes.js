@@ -5,6 +5,7 @@ const { randomUUID } = require('crypto');
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const User = require('../models/User');
 const UserProfile = require('../models/UserProfile');
+const MongoRateLimitStore = require('../middleware/mongoRateLimitStore');
 const { requireAuth, setSessionCookie, clearSessionCookie } = require('../middleware/authMiddleware');
 
 const router = express.Router();
@@ -16,12 +17,16 @@ const limiterDefaults = {
   message: { error: 'Too many sign-in attempts. Please try again in 15 minutes.' }
 };
 
-const registerLimiter = rateLimit(limiterDefaults);
+const registerLimiter = rateLimit({
+  ...limiterDefaults,
+  store: new MongoRateLimitStore('register')
+});
 
 // Count failed sign-ins per account and address, so one person's mistakes
 // never lock out other people who share a proxy or network.
 const loginLimiter = rateLimit({
   ...limiterDefaults,
+  store: new MongoRateLimitStore('login'),
   skipSuccessfulRequests: true,
   keyGenerator: req => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';

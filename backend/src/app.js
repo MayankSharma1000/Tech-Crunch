@@ -1,13 +1,11 @@
-require('dotenv').config();
-
+// The Express app only. server.js runs it as a long-lived server, and
+// serverless.js runs it as a Vercel function.
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const { rateLimit } = require('express-rate-limit');
 
 const mongoose = require('mongoose');
-const { connectWithRetry } = require('./config/database');
-const startScheduler = require('./ingestion/scheduler');
 
 const healthRoutes = require('./routes/healthRoutes');
 const itemRoutes = require('./routes/itemRoutes');
@@ -16,9 +14,8 @@ const profileRoutes = require('./routes/profileRoutes');
 const authRoutes = require('./routes/authRoutes');
 
 const app = express();
-const PORT = process.env.PORT || 3000;
 
-// Behind Render's proxy, req.ip is only the real client when the proxy is
+// Behind the host's proxy, req.ip is only the real client when the proxy is
 // trusted. Set TRUST_PROXY_HOPS if more proxies sit in front of the API.
 const trustProxyHops = Number(
     process.env.TRUST_PROXY_HOPS ??
@@ -76,35 +73,5 @@ app.use('/api/auth', authRoutes);
 app.use('/api/items', itemRoutes);
 app.use('/api/feedback', feedbackRoutes);
 app.use('/api/profiles', profileRoutes);
-
-const startServer = () => {
-    // Listen before connecting: the host sees a live service, and the health
-    // check can report a database problem instead of requests hanging.
-    const server = app.listen(PORT, error => {
-        if (error) {
-            console.error('Could not start the server:', error.message);
-            process.exit(1);
-        }
-        console.log(`Server listening on port ${PORT}`);
-    });
-
-    connectWithRetry().then(startScheduler);
-
-    // Finish open requests when the host stops or redeploys the service.
-    for (const signal of ['SIGTERM', 'SIGINT']) {
-        process.once(signal, () => {
-            console.log(`${signal} received. Shutting down.`);
-            setTimeout(() => process.exit(1), 10000).unref();
-            server.close(async () => {
-                await mongoose.disconnect().catch(() => {});
-                process.exit(0);
-            });
-        });
-    }
-};
-
-if (require.main === module) {
-    startServer();
-}
 
 module.exports = app;

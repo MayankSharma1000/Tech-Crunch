@@ -32,7 +32,7 @@ const waitFor = async (check, timeoutMs = 25000) => {
 
 test('server starts without a database, reports it, then recovers', { skip }, async () => {
     const [port, dbPort] = [await freePort(), await freePort()];
-    const server = run(['src/app.js'], {
+    const server = run(['src/server.js'], {
         PORT: String(port), NODE_ENV: 'production', ENABLE_SCHEDULER: 'false',
         MONGODB_URI: `mongodb://127.0.0.1:${dbPort}/test?serverSelectionTimeoutMS=500`
     });

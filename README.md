@@ -74,7 +74,9 @@ docker compose config -q
 
 Production Operation
 
-Web server (Render): set NODE_ENV=production, MONGODB_URI, JWT_SECRET (32+ characters), FRONTEND_URL, OPENROUTER_API_KEY and OPENROUTER_MODEL. Use /api/health/live as the health check path.
+Website and API (Vercel): one Vercel project serves both. Its root directory is frontend, and frontend/api/index.js runs the Express app from backend/ as a function. The project setting that includes source files outside the root directory must be on. Set MONGODB_URI, JWT_SECRET (32+ characters) and VITE_API_BASE_URL=/api in Vercel, and allow connections to the database from any address, because functions have no fixed address. The function runs in Mumbai (bom1); change regions in frontend/vercel.json if the database is elsewhere.
+
+Other hosts: npm start in backend/ still runs the API as an ordinary server (Docker, Render). Also set NODE_ENV=production and FRONTEND_URL there, and use /api/health/live as the health check path.
 
 Ingestion: .github/workflows/ingest.yml runs npm run ingest every day at 02:17 UTC, and on demand from the Actions tab. It needs the repository secrets MONGODB_URI, OPENROUTER_API_KEY and OPENROUTER_MODEL (if that model is unavailable, the models in OPENROUTER_FALLBACK_MODELS are tried), and the database must accept connections from GitHub's runners. Scheduled workflows only run from the default branch, and GitHub pauses them after 60 days without repository activity.
 
